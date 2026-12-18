@@ -1,0 +1,111 @@
+#!/usr/bin/env bun
+// Mock of the hc CLI for pingpong tests. Terminals and their scripted replies live in $MOCK_HC_DIR/state.json;
+// every send is appended to $MOCK_HC_DIR/sent.log and every kill/rm to killed.log. It never touches a real terminal;
+// `run` only adds a terminal to state.json, shaped by its `spawn` entry.
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+interface Action {
+  write?: string; status?: string; app?: string | null; hang?: boolean; fail?: boolean; raw?: string;
+  flat?: boolean; notStarted?: boolean;
+}
+interface Term {
+  address: string; name?: string; app?: string | null; status: string; actions: Action[];
+  afterWait?: Partial<Term>; raw?: { get?: string; wait?: string };
+}
+
+const stateDir = process.env["MOCK_HC_DIR"]!;
+const statePath = join(stateDir, "state.json");
+const state = JSON.parse(readFileSync(statePath, "utf8")) as {
+  terminals: Term[]; spawn?: Partial<Term>; hang?: string[];
+  runRaw?: string; runFail?: boolean; cleanupFail?: boolean;
+};
+const [cmd, ...rest] = process.argv.slice(2);
+const dash = rest.indexOf("--");
+const pos = dash >= 0 ? rest.slice(dash + 1) : rest.filter((a) => !a.startsWith("--"));
+const term = state.terminals.find((t) => t.address === pos[0] || t.name === pos[0]);
+const answer = (value: unknown) => {
+  writeFileSync(statePath, JSON.stringify(state));
+  console.log(JSON.stringify(value));
+};
+
+if (state.hang?.includes(cmd ?? "")) await Bun.sleep(600_000);
+if (cmd === "run") {
+  const name = rest[rest.indexOf("--name") + 1]!;
+  if (state.runFail || state.terminals.some((t) => t.name === name)) {
+    console.log(JSON.stringify({ error: { kind: "name_taken", message: `a live terminal is already named "${name}"` } }));
+    process.exit(1);
+  }
+  if (state.runRaw !== undefined) {
+    console.log(state.runRaw);
+    process.exit(0);
+  }
+  const address = `t${100 + state.terminals.length}`;
+  state.terminals.push({ status: "idle", actions: [], ...state.spawn, address, name });
+  answer({ address, name });
+  process.exit(0);
+}
+if (cmd === "kill" || cmd === "rm") {
+  appendFileSync(join(stateDir, "killed.log"), `${cmd} ${term?.address ?? pos[0]}\n`);
+  if (state.cleanupFail) {
+    console.log(JSON.stringify({ error: { kind: "io", message: `mock ${cmd} failed` } }));
+    process.exit(1);
+  }
+}
+if (!term) {
+  console.log(JSON.stringify({ error: { kind: "not_found", message: `no terminal "${pos[0]}"` } }));
+  process.exit(1);
+}
+const raw = term.raw?.[cmd as "get" | "wait"];
+if (raw !== undefined) {
+  console.log(raw);
+  process.exit(0);
+}
+switch (cmd) {
+  case "get":
+    answer({ address: term.address, name: term.name ?? null, state: "live", status: term.app === null ? null : { app: term.app ?? "mock", state: term.status } });
+    break;
+  case "wait":
+    if (term.status === "working" && term.afterWait) {
+      Object.assign(term, term.afterWait);
+      delete term.afterWait;
+    }
+    answer(term.status === "working"
+      ? { ended: false, reason: "timeout", status: "working", terminal: term.address }
+      : { ended: true, reason: "status", status: term.status, terminal: term.address });
+    break;
+  case "send": {
+    const text = pos[1] ?? "";
+    appendFileSync(join(stateDir, "sent.log"), JSON.stringify({ to: term.address, text }) + "\n");
+    const act = term.actions.shift() ?? {};
+    if (act.hang) {
+      writeFileSync(statePath, JSON.stringify(state));
+      await Bun.sleep(600_000);
+    }
+    if (act.raw !== undefined) {
+      writeFileSync(statePath, JSON.stringify(state));
+      console.log(act.raw);
+      process.exit(0);
+    }
+    if (act.fail) {
+      writeFileSync(statePath, JSON.stringify(state));
+      console.log(JSON.stringify({ error: { kind: "io", message: "mock send failed" } }));
+      process.exit(1);
+    }
+    const path = /저장해 줘: (\S+)/.exec(text)?.[1] ?? /방금 답변 전체를 (\S+) 파일에/.exec(text)?.[1];
+    if (act.write !== undefined && path) writeFileSync(path, act.write);
+    if (act.status) term.status = act.status;
+    if (act.app !== undefined) term.app = act.app;
+    const wait = { children: [], ended: true, exit_code: null, reason: "status", signal: null, status: term.status, terminal: term.address };
+    if (act.notStarted) answer({ started: false, turn: 1 });
+    else answer(act.flat ? wait : { started: true, status: term.status, turn: 1, wait });
+    break;
+  }
+  case "kill":
+  case "rm":
+    answer({});
+    break;
+  default:
+    console.error(`mock hc: unsupported command ${cmd}`);
+    process.exit(1);
+}

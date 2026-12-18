@@ -1,0 +1,10 @@
+# Local relay output and downloaded agents' working data
+pingpong-runs/
+relay-runs/
+.ovis/
+.agents/
+.env
+.env.*
+node_modules/
+*.log
+.DS_Store
