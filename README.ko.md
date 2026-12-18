@@ -14,12 +14,10 @@ Ovis에서 검증한 비공식 커뮤니티 스킬입니다. 두 탭의 에이�
 
 ### 설치
 
-저장소 접근 권한과 GitHub CLI 로그인, Node.js가 필요합니다. 기존 설치본을 덮어쓸 수 있으니 먼저 확인하세요.
+Node.js와 Git이 설치된 환경에서 다음 명령을 실행하면 Codex의 모든 프로젝트에서 이 스킬을 사용할 수 있습니다. 기존 스킬을 수정해 사용 중이라면 먼저 백업하세요.
 
 ```sh
-gh repo clone Yoonwoo-Ha/agent-skills
-cd agent-skills
-npx skills@1.11.0 add . --skill agent-pingpong -a codex -g
+npx skills@1.11.0 add Yoonwoo-Ha/agent-skills --skill agent-pingpong -a codex -g
 ```
 
 수동으로 설치할 때는 [스킬 폴더](skills/agent-pingpong)를 `~/.agents/skills/agent-pingpong/`에 복사하세요. `SKILL.md`와 `pingpong.ts`가 모두 필요합니다. 중계를 시작하는 에이전트에 설치하면 상대 탭은 중계 메시지로 지시를 받습니다.
@@ -35,3 +33,7 @@ npx skills@1.11.0 add . --skill agent-pingpong -a codex -g
 ### 테스트
 
 저장소 루트에서 `bun test tests/agent-pingpong`을 실행하세요. 테스트는 모의 `hc`와 임시 폴더를 사용하며 실제 탭이 필요하지 않습니다.
+
+## 라이선스
+
+[MIT](LICENSE) © 2026 Yoonwoo-Ha

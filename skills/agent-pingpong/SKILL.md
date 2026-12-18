@@ -1,5 +1,6 @@
 ---
 name: agent-pingpong
+license: MIT
 description: Relay complete replies between two coding agents in Ovis. Use Agent Ping-Pong (에이전트 핑퐁) for debate until agreement, directed work with independent review, or a requested handoff between the two.
 ---
 

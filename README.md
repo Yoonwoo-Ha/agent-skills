@@ -14,12 +14,10 @@ An unofficial Ovis community skill. Start with two agent tabs that share a writa
 
 ### Install
 
-With repository access, GitHub CLI authentication, and Node.js available, run the following in a new directory. Check for an existing installation first. The installer can replace it.
+For a user-wide Codex installation, run this command with Node.js and Git available. Back up any existing copy of the skill first.
 
 ```sh
-gh repo clone Yoonwoo-Ha/agent-skills
-cd agent-skills
-npx skills@1.11.0 add . --skill agent-pingpong -a codex -g
+npx skills@1.11.0 add Yoonwoo-Ha/agent-skills --skill agent-pingpong -a codex -g
 ```
 
 For a manual installation, copy the complete [skill directory](skills/agent-pingpong) to `~/.agents/skills/agent-pingpong/`. The relay needs both `SKILL.md` and `pingpong.ts`. Install it for the agent starting the relay. The second tab receives its instructions through Ovis.
@@ -35,3 +33,7 @@ For execution, name the executor and the allowed work explicitly. The relay save
 ### Tests
 
 From the repository root, run `bun test tests/agent-pingpong`. The tests use a mock `hc` and temporary directories. They require no live agent tabs.
+
+## License
+
+[MIT](LICENSE) © 2026 Yoonwoo-Ha
