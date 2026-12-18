@@ -1,12 +1,12 @@
 #!/usr/bin/env bun
 /**
- * 에이전트 핑퐁 (agent-pingpong): relays replies between two agent terminals through herdr-core (`hc`)
+ * Agent Ping-Pong (agent-pingpong): relays replies between two agent terminals through herdr-core (`hc`)
  * until the goal is met.
  *
- *   direct  A (지시·피드백) writes instructions and reviews; B (실행) works and reports. Only A ends it,
- *           with a last line of exactly [완료].
- *   debate  A and B argue as equals. A reply ending [최종안] proposes the text under "## 최종안"; the other
- *           side ending [수락], without a different final text of its own, agrees to it.
+ *   direct  A (Director) writes instructions and reviews; B (Executor) works and reports. Only A ends it,
+ *           with a last line of exactly [DONE].
+ *   debate  A and B argue as equals. A reply ending [FINAL] proposes the text under "## Final proposal"; the other
+ *           side, replying with [ACCEPT] alone, agrees to it.
  *
  * Each agent saves every reply to its own per-round file, and the relay forwards that reply whole: inline up to
  * --inline characters, else as the file's path with an instruction to read all of it. It never shortens or edits one.
@@ -27,11 +27,11 @@ class Stop extends Error {
   constructor(message: string, readonly outcome: Outcome) { super(message); }
 }
 
-const NEEDS_USER = "[사용자 판단 필요]";
+const NEEDS_USER = "[NEEDS USER]";
 const MARKS = {
-  debate: ["[계속]", "[최종안]", "[수락]", NEEDS_USER],
-  director: ["[지시]", "[완료]", NEEDS_USER],
-  executor: ["[보고]", NEEDS_USER],
+  debate: ["[CONTINUE]", "[FINAL]", "[ACCEPT]", NEEDS_USER],
+  director: ["[INSTRUCT]", "[DONE]", NEEDS_USER],
+  executor: ["[REPORT]", NEEDS_USER],
 };
 
 const USAGE = `usage:
@@ -44,7 +44,7 @@ const USAGE = `usage:
 --a local: the caller itself is A. Each request is written to DIR/rNN-a.request-K.md and DIR/local-pending.json
   names it and the reply path; answer with submit only.
 options:
-  --a-role, --b-role     role names (direct: 지시·피드백/실행, debate: A/B)
+  --a-role, --b-role     role names (direct: Director/Executor, debate: A/B)
   --a-brief, --b-brief   extra instructions for one agent only (text|@file)
   --max-rounds N         direct: instruction+report rounds, debate: replies per agent (default 6)
   --inline N             forward replies up to N characters in the message, longer ones as a file (default 1500)
@@ -188,13 +188,13 @@ const hcEnv = { ...process.env };
 delete hcEnv["HC_TERMINAL_ID"];
 
 async function hc(args: string[], deadline = Infinity): Promise<any> {
-  if (Date.now() >= deadline) throw new Stop(`마감 시각이 지나 hc ${args[0]}를 실행하지 않았습니다.`, "timeout");
+  if (Date.now() >= deadline) throw new Stop(`The deadline had passed, so hc ${args[0]} was not run.`, "timeout");
   const p = Bun.spawn(["hc", ...args], { env: hcEnv, stdout: "pipe", stderr: "pipe" });
   let killed = false;
   const timer = Number.isFinite(deadline) ? setTimeout(() => { killed = true; p.kill(); }, deadline - Date.now()) : undefined;
   const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
   clearTimeout(timer);
-  if (killed) throw new Stop(`hc ${args[0]}가 마감 시각까지 끝나지 않아 강제로 멈췄습니다.`, "timeout");
+  if (killed) throw new Stop(`hc ${args[0]} did not finish by the deadline and was stopped.`, "timeout");
   if (code !== 0) throw new Stop(`hc ${args[0]} failed (exit ${code}): ${(err || out).trim()}`, "error");
   let value: unknown;
   try {
@@ -203,47 +203,47 @@ async function hc(args: string[], deadline = Infinity): Promise<any> {
     value = undefined;
   }
   if (typeof value !== "object" || value === null) {
-    throw new Stop(`hc ${args[0]}의 응답을 해석할 수 없습니다: ${JSON.stringify(out.trim().slice(0, 80))}`, "error");
+    throw new Stop(`Could not parse the answer of hc ${args[0]}: ${JSON.stringify(out.trim().slice(0, 80))}`, "error");
   }
   return value;
 }
 
 function asWait(r: any, agent: Agent, what: string): WaitResult {
   if (typeof r.ended !== "boolean" || typeof r.reason !== "string") {
-    throw new Stop(`${agent.role}(${agent.address})의 ${what} 결과가 올바른 대기 결과가 아닙니다: ${JSON.stringify(r).slice(0, 80)}`, "error");
+    throw new Stop(`The ${what} result of ${agent.role}(${agent.address}) is not a valid wait result: ${JSON.stringify(r).slice(0, 80)}`, "error");
   }
   return r;
 }
 
 function asSent(r: any, agent: Agent): WaitResult {
-  if (r.started === false) throw new Stop(`${agent.role}(${agent.address})에 보낸 차례가 시작되지 않았습니다(started: false).`, "error");
-  if (r.started !== true) return asWait(r, agent, "발송");
+  if (r.started === false) throw new Stop(`The turn sent to ${agent.role}(${agent.address}) did not start (started: false).`, "error");
+  if (r.started !== true) return asWait(r, agent, "send");
   if (typeof r.wait !== "object" || r.wait === null) {
-    throw new Stop(`${agent.role}(${agent.address})의 발송 결과에 대기 결과(wait)가 없습니다: ${JSON.stringify(r).slice(0, 80)}`, "error");
+    throw new Stop(`The send result of ${agent.role}(${agent.address}) has no wait result (wait): ${JSON.stringify(r).slice(0, 80)}`, "error");
   }
-  return asWait(r.wait, agent, "발송 뒤 대기");
+  return asWait(r.wait, agent, "post-send wait");
 }
 
 const secondsLeft = (deadline: number) => String(Math.min(600, Math.max(1, Math.ceil((deadline - Date.now()) / 1000))));
-const progress = { agent: "", address: "", round: 0, phase: "시작 전", deliveries: [] as string[], expected: "", since: Date.now() };
-const deliveryText = () => progress.deliveries.join(" → ") || "없음";
+const progress = { agent: "", address: "", round: 0, phase: "not started", deliveries: [] as string[], expected: "", since: Date.now() };
+const deliveryText = () => progress.deliveries.join(" → ") || "none";
 function step(phase: string) {
   progress.phase = phase;
-  console.log(`[pingpong] ${progress.agent} r${pad(progress.round)} ${phase} (경과 ${Math.round((Date.now() - progress.since) / 1000)}초)`);
+  console.log(`[pingpong] ${progress.agent} r${pad(progress.round)} ${phase} (elapsed ${Math.round((Date.now() - progress.since) / 1000)}s)`);
 }
 
-async function settle(agent: Agent, first: WaitResult | null, deadline = Infinity, what = "응답"): Promise<void> {
+async function settle(agent: Agent, first: WaitResult | null, deadline = Infinity, what = "reply"): Promise<void> {
   const wait = async (): Promise<WaitResult> => {
-    if (Date.now() >= deadline) throw new Stop(`${agent.role}(${agent.address})의 ${what} 대기가 마감 시각을 넘었습니다.`, "timeout");
-    const r = asWait(await hc(["wait", "--json", "--timeout", secondsLeft(deadline), "--", agent.address], deadline), agent, `${what} 대기`);
-    step(`${what} 대기 구간 끝(상태: ${r.status ?? "없음"})`);
+    if (Date.now() >= deadline) throw new Stop(`The ${what} wait for ${agent.role}(${agent.address}) passed the deadline.`, "timeout");
+    const r = asWait(await hc(["wait", "--json", "--timeout", secondsLeft(deadline), "--", agent.address], deadline), agent, `${what} wait`);
+    step(`${what} wait segment ended (status: ${r.status ?? "none"})`);
     return r;
   };
   let r: WaitResult = first ?? await wait();
   for (;;) {
-    if (r.status === "blocked") throw new Stop(`${agent.role}(${agent.address})가 사람의 승인이나 답을 기다립니다. hc attach ${agent.address}로 확인하세요.`, "blocked");
-    if (r.status === "error") throw new Stop(`${agent.role}(${agent.address})가 오류를 보고했습니다. hc read ${agent.address}로 확인하세요.`, "error");
-    if (r.reason === "exit") throw new Stop(`${agent.role}(${agent.address})가 종료됐습니다.`, "error");
+    if (r.status === "blocked") throw new Stop(`${agent.role}(${agent.address}) is waiting for a person's approval or answer. Check it with hc attach ${agent.address}.`, "blocked");
+    if (r.status === "error") throw new Stop(`${agent.role}(${agent.address}) reported an error. Check it with hc read ${agent.address}.`, "error");
+    if (r.reason === "exit") throw new Stop(`${agent.role}(${agent.address}) exited.`, "error");
     if (r.ended && r.reason !== "timeout" && r.status !== "working") return;
     r = await wait();
   }
@@ -252,11 +252,11 @@ async function settle(agent: Agent, first: WaitResult | null, deadline = Infinit
 async function ready(agent: Agent, deadline: number): Promise<void> {
   for (;;) {
     const now = await hc(["get", "--json", "--", agent.address], deadline);
-    if (now.state !== "live") throw new Stop(`${agent.role}(${agent.address})가 더 이상 실행 중이 아닙니다. 메시지를 보내지 않았습니다.`, "error");
-    if (!now.status?.app) throw new Stop(`${agent.role}(${agent.address})에 에이전트가 없습니다(일반 셸). 메시지를 보내지 않았습니다.`, "error");
+    if (now.state !== "live") throw new Stop(`${agent.role}(${agent.address}) is no longer running. No message was sent.`, "error");
+    if (!now.status?.app) throw new Stop(`${agent.role}(${agent.address}) has no agent (a plain shell). No message was sent.`, "error");
     if (now.status.state !== "working") return settle(agent, { ended: true, reason: "status", status: now.status.state });
-    step("기존 작업 대기");
-    await settle(agent, null, deadline, "기존 작업");
+    step("waiting for current work");
+    await settle(agent, null, deadline, "current work");
   }
 }
 
@@ -269,14 +269,14 @@ async function start(key: "a" | "b", spec: string, role: string, brief: string):
   if (!spec.startsWith("new:")) {
     const got = await hc(["get", "--json", "--", spec], deadline);
     if (got.state !== "live") throw new Stop(`${spec} is not live.`, "error");
-    if (!got.status?.app) throw new Stop(`${spec}(${got.address})에는 에이전트가 없습니다(일반 셸). 메시지를 보내지 않았습니다.`, "error");
-    if (self && got.address === self) throw new Stop(`${spec}(${got.address})는 중계를 실행한 자기 터미널이라 자기 답을 기다리게 됩니다. 자기 자신은 --a local로 참여하세요.`, "error");
+    if (!got.status?.app) throw new Stop(`${spec}(${got.address}) has no agent (a plain shell). No message was sent.`, "error");
+    if (self && got.address === self) throw new Stop(`${spec}(${got.address}) is the terminal running this relay, so it would wait for its own reply. Take part yourself with --a local.`, "error");
     agents.push({ key, role, brief, address: got.address, started: false });
     return;
   }
   const agent: Agent = { key, role, brief, address: `pp-${stamp.slice(-6)}-${runId}-${key}`, started: false, unconfirmed: true };
   agents.push(agent);
-  const unknown = (why: string, outcome: Outcome = "error") => new Stop(`hc run 결과 불명(${why}): ${agent.address} 탭이 생겼는지 \`hc get --json ${agent.address}\`로 확인하세요. 자동으로 종료하거나 지우지 않았습니다.`, outcome);
+  const unknown = (why: string, outcome: Outcome = "error") => new Stop(`hc run result unknown (${why}): check with \`hc get --json ${agent.address}\` whether the tab ${agent.address} was created. It was not stopped or removed automatically.`, outcome);
   let run: { address?: unknown };
   try {
     run = await hc(["run", "--json", "--bg", "--no-parent", "--no-notify", "--name", agent.address, "--cwd", dir, "--", spec.slice(4)], deadline);
@@ -284,11 +284,11 @@ async function start(key: "a" | "b", spec: string, role: string, brief: string):
     if (e instanceof Stop) throw unknown(e.message, e.outcome);
     throw e;
   }
-  if (typeof run.address !== "string") throw unknown("응답에 생성 주소가 없음");
+  if (typeof run.address !== "string") throw unknown("no address in the answer");
   Object.assign(agent, { address: run.address, started: true, unconfirmed: false });
   Object.assign(progress, { agent: `${role}(${agent.address})`, address: agent.address, round: 0, since: Date.now() });
-  step("시작 대기");
-  await settle(agent, null, deadline, "시작");
+  step("waiting for start");
+  await settle(agent, null, deadline, "start");
 }
 
 function log(title: string, body: string) {
@@ -301,14 +301,14 @@ const lastLine = (text: string) => text.split("\n").map((l) => l.trim()).filter(
 const last = new Map<"a" | "b", Reply>();
 
 const handIn = (agent: Agent, path: string) => agent.address === "local"
-  ? `파일로 쓴 뒤 submit으로 제출해 줘: bun ${resolve(process.argv[1]!)} submit --dir ${dir} --request <${pendingPath}의 request> <파일>`
-  : `이 파일에 저장해 줘: ${path}`;
+  ? `Write your full reply to a file and hand it in with submit: bun ${resolve(process.argv[1]!)} submit --dir ${dir} --request <request in ${pendingPath}> <file>`
+  : `Save your full reply to: ${path}`;
 
 function footer(agent: Agent, path: string, marks: string[]) {
-  return `[중계 안내]
-- 답변 전체를 ${handIn(agent, path)}
-- 그 파일의 마지막 줄에는 ${marks.join(", ")} 중 하나만 단독으로 써 줘(그 줄에 다른 글자 없이).
-- 지금까지의 전체 대화 기록: ${transcript} (필요할 때 참고)`;
+  return `[RELAY NOTE]
+- ${handIn(agent, path)}
+- The last line of that file must be exactly one of ${marks.join(", ")}, alone (nothing else on that line).
+- Full conversation so far: ${transcript} (read it when needed)`;
 }
 
 let corrections = 0;
@@ -321,31 +321,31 @@ async function askLocal(agent: Agent, round: number, kind: string, text: string,
   const deadline = Date.now() + localTimeout * 1000;
   writeAtomic(request, text);
   writeAtomic(pendingPath, JSON.stringify({ round, role: agent.role, request, reply: answer, deadline: new Date(deadline).toISOString() }, null, 2));
-  progress.deliveries.push(`요청 파일 생성 ${request} (${kind})`);
-  log(`r${pad(round)} → ${agent.role} (${kind}, 요청 파일 생성 ${request})`, text);
-  console.log(`[pingpong] local 요청: ${request} → 제출: ${answer}`);
-  step("local 답변 대기");
+  progress.deliveries.push(`request file written ${request} (${kind})`);
+  log(`r${pad(round)} → ${agent.role} (${kind}, request file written ${request})`, text);
+  console.log(`[pingpong] local request: ${request} → hand-in: ${answer}`);
+  step("waiting for the local reply");
   while (!existsSync(answer) && Date.now() <= deadline) await Bun.sleep(500);
   rmSync(pendingPath, { force: true });
-  if (!existsSync(answer)) throw new Stop(`${agent.role}(local)가 ${localTimeout}초 안에 ${answer}를 제출하지 않았습니다.`, "timeout");
+  if (!existsSync(answer)) throw new Stop(`${agent.role}(local) did not hand in ${answer} within ${localTimeout} seconds.`, "timeout");
   if (statSync(answer).ctimeMs > deadline) {
-    throw new Stop(`${agent.role}(local)의 답변이 기한(${new Date(deadline).toISOString()}) 뒤에 게시돼 받지 않았습니다. 원문은 ${answer}에 그대로 두었습니다.`, "timeout");
+    throw new Stop(`The reply of ${agent.role}(local) was posted after the deadline (${new Date(deadline).toISOString()}) and was not used. It stays at ${answer}.`, "timeout");
   }
   linkSync(answer, reply);
 }
 
 async function deliver(agent: Agent, round: number, kind: string, text: string, reply: string, deadline: number): Promise<void> {
   if (agent.address === "local") return askLocal(agent, round, kind, text, reply);
-  let state = "발송 안 함";
+  let state = "not sent";
   let sent: WaitResult | null = null;
   try {
-    step(`${kind} 준비`);
+    step(`${kind}: preparing`);
     await ready(agent, deadline);
-    step(`${kind} 발송`);
-    state = "결과 불명";
+    step(`${kind}: sending`);
+    state = "result unknown";
     sent = asSent(await hc(["send", "--json", "--wait", "--timeout", secondsLeft(deadline), "--", agent.address, text], deadline), agent);
-    if (sent?.reason === "not_started") throw new Stop(`${agent.role}(${agent.address})에 보낸 차례가 시작되지 않았습니다(not_started).`, "error");
-    state = "발송 확인";
+    if (sent?.reason === "not_started") throw new Stop(`The turn sent to ${agent.role}(${agent.address}) did not start (not_started).`, "error");
+    state = "sent";
   } catch (e) {
     if (e instanceof Stop) state = `${state}: ${e.message}`;
     throw e;
@@ -353,15 +353,15 @@ async function deliver(agent: Agent, round: number, kind: string, text: string, 
     progress.deliveries.push(`${state} (${kind})`);
     log(`r${pad(round)} → ${agent.role} (${kind}, ${state})`, text);
   }
-  step("응답 대기");
-  await settle(agent, sent, deadline, "응답");
+  step("waiting for the reply");
+  await settle(agent, sent, deadline, "reply");
 }
 
 async function collect(agent: Agent, round: number, path: string, marks: string[], deadline: number): Promise<string> {
   if (!existsSync(path)) {
-    await deliver(agent, round, "재요청", `[중계 안내] 방금 답변 전체를 ${path} 파일에 저장해 줘. 마지막 줄 규칙(${marks.join(", ")} 중 하나만 단독으로)도 지켜 줘.`, path, deadline);
+    await deliver(agent, round, "re-request", `[RELAY NOTE] Your reply file did not arrive. Save your full reply to: ${path}\nThe last line must be exactly one of ${marks.join(", ")}, alone.`, path, deadline);
   }
-  if (!existsSync(path)) throw new Stop(`${agent.role}(${agent.address})가 ${path}를 만들지 않았습니다.`, "error");
+  if (!existsSync(path)) throw new Stop(`${agent.role}(${agent.address}) did not write ${path}.`, "error");
   return readFileSync(path, "utf8");
 }
 
@@ -369,84 +369,84 @@ type Check = (text: string, mark: string) => string | null;
 
 async function turn(agent: Agent, round: number, body: string, marks: string[], check?: Check): Promise<Reply> {
   const path = join(dir, `r${pad(round)}-${agent.key}.md`);
-  if (existsSync(path)) throw new Stop(`${path}가 이미 있습니다. 라운드 파일은 다시 쓰지 않습니다.`, "error");
+  if (existsSync(path)) throw new Stop(`${path} already exists. Round files are never written twice.`, "error");
   const deadline = agent.address === "local" ? Infinity : Date.now() + turnTimeout * 1000;
   Object.assign(progress, { agent: `${agent.role}(${agent.address})`, address: agent.address, round, deliveries: [], expected: path, since: Date.now() });
   const problem = (t: string) => {
     const m = lastLine(t);
-    return check?.(t, m) ?? (marks.includes(m) ? null : `마지막 줄이 허용된 표시와 정확히 일치하지 않아(지금: "${m}").`);
+    return check?.(t, m) ?? (marks.includes(m) ? null : `The last line does not exactly match an allowed mark (now: "${m}").`);
   };
-  await deliver(agent, round, "요청", `${body}\n\n${footer(agent, path, marks)}`, path, deadline);
+  await deliver(agent, round, "request", `${body}\n\n${footer(agent, path, marks)}`, path, deadline);
   let text = await collect(agent, round, path, marks, deadline);
   let note = problem(text);
   if (note) {
     corrections += 1;
     const kept = path.replace(/\.md$/, ".rejected.md");
     renameSync(path, kept);
-    log(`r${pad(round)} ← ${agent.role} (교정 전 원문, ${kept})`, text);
-    await deliver(agent, round, "교정", `[중계 안내] ${note} 방금 답변 원문은 ${kept}에 보존했어. 고친 답변 전문을 다시 써서 ${handIn(agent, path)}\n마지막 줄에는 ${marks.join(", ")} 중 하나만 단독으로 써 줘.`, path, deadline);
+    log(`r${pad(round)} ← ${agent.role} (original before correction, ${kept})`, text);
+    await deliver(agent, round, "correction", `[RELAY NOTE] ${note} Your previous reply is kept at ${kept}. Write the corrected full reply again. ${handIn(agent, path)}\nThe last line must be exactly one of ${marks.join(", ")}, alone.`, path, deadline);
     text = await collect(agent, round, path, marks, deadline);
     note = problem(text);
   }
   const reply: Reply = { agent, round, path, text, mark: lastLine(text) };
   log(`r${pad(round)} ← ${agent.role} (${reply.mark})`, text);
   last.set(agent.key, reply);
-  if (note) throw new Stop(`${agent.role}의 답변이 교정 요청 뒤에도 규칙과 맞지 않습니다(${path}): ${note}`, "needs_user");
-  if (reply.mark === NEEDS_USER) throw new Stop(`${agent.role}가 사용자 판단이 필요하다고 답했습니다: ${path}`, "needs_user");
+  if (note) throw new Stop(`The reply of ${agent.role} still breaks the rules after the correction request (${path}): ${note}`, "needs_user");
+  if (reply.mark === NEEDS_USER) throw new Stop(`${agent.role} answered that the person's decision is needed: ${path}`, "needs_user");
   return reply;
 }
 
 function quote(r: Reply, ask: string): string {
   const who = r.agent.role;
   if (r.text.length <= inlineLimit) {
-    return `[중계 안내] 아래는 ${who}의 직전 답변 원문 전체야. 중계자는 고치거나 줄이지 않았어.
-===== ${who} 답변 원문 시작 =====
+    return `[RELAY NOTE] Below is the full original of the last reply from ${who}. The relay did not edit or shorten it.
+===== Original reply from ${who}: start =====
 ${r.text}
-===== ${who} 답변 원문 끝 =====
+===== Original reply from ${who}: end =====
 ${ask}`;
   }
-  return `[중계 안내] ${who}의 직전 답변 원문 전체(${r.text.length}자)는 아래 파일에 있어. 중계자는 고치거나 줄이지 않았어. 답하기 전에 반드시 이 파일 전체를 처음부터 끝까지 읽어 줘.
-===== ${who} 답변 원문: ${r.path} =====
+  return `[RELAY NOTE] The full original of the last reply from ${who} (${r.text.length} characters) is in the file below. The relay did not edit or shorten it. Read the whole file, from start to end, before you answer.
+===== Original reply from ${who}: ${r.path} =====
 ${ask}`;
 }
 
-const NO_SIDE_CHANNEL = "- hc send로 다른 터미널에 보고하거나 다른 에이전트를 띄우지 마. 답은 지정한 파일과 이 화면에만 써.";
-const briefOf = (me: Agent) => (me.brief ? `\n너에게만 주는 추가 지시:\n${me.brief}` : "");
+const NO_SIDE_CHANNEL = "- Do not report to other terminals with hc send, and do not start other agents. Write your answer only to the given file and this screen.";
+const briefOf = (me: Agent) => (me.brief ? `\nExtra instructions for you only:\n${me.brief}` : "");
 
 function debateRules(me: Agent, other: Agent) {
-  return `[핑퐁 규칙 - 토론·합의] 너는 "${me.role}"이고 "${other.role}"와 대등하게 토론해서 하나의 최종안에 합의하는 것이 목표야. 중계자가 양쪽 답변 원문을 그대로 전달해.
-공통 원칙:
-- 상대방의 의견을 독립적이고 비판적으로 검토한다.
-- 동의하는 부분, 반론, 놓친 점, 개선안 등을 자유롭게 제시한다.
-- 무조건 동의하거나 억지로 반론을 만들지 않는다.
-- 더 나은 의견이 나오면 자신의 기존 입장을 수정할 수 있다.
-- 서로 동일한 최종안에 동의하고 추가로 개선할 부분이 없을 때 합의한다.
-마지막 줄 표시:
-- [계속]: 아직 논의할 점이 있다.
-- [최종안]: 합의할 최종안을 제시한다. 답변 안에 "## 최종안" 제목을 두고 그 아래에 최종안 전문을 쓴다. 다른 답변을 가리키지 말고 그 자체로 완결되게 쓴다. 코드 블록(\`\`\`) 안의 "## 최종안"은 예시로 보고 제안으로 세지 않는다.
-- [수락]: 상대의 직전 [최종안]을 한 글자도 고치지 않고 조건 없이 받아들인다. 이때 답변 전체는 [수락] 한 줄뿐이어야 한다. 근거나 이견은 그 전에 [계속]으로 논의하고, 고칠 점이 있으면 고친 최종안 전문과 [최종안]으로 답한다.
-- ${NEEDS_USER}: 사용자만 정할 수 있는 문제가 있어 멈춰야 한다. 그 이유를 쓴다.
+  return `[PING-PONG RULES - DEBATE] You are "${me.role}". Debate "${other.role}" as an equal; the goal is to agree on one final proposal. The relay forwards the replies of both sides unchanged.
+Common principles:
+- Review the other side's view independently and critically.
+- Say freely what you agree with, your objections, what was missed and what could be improved.
+- Do not agree unconditionally, and do not invent objections.
+- Change your position when a better idea comes up.
+- Agree only when both sides accept the same final proposal and nothing is left to improve.
+Last-line marks:
+- [CONTINUE]: there is still something to discuss.
+- [FINAL]: you propose the final proposal. Put a "## Final proposal" heading in your reply and the full proposal under it, complete on its own, without pointing to other replies. A "## Final proposal" inside a code block (\`\`\`) is an example, not a proposal.
+- [ACCEPT]: you accept the other side's last [FINAL] unconditionally, without changing a single character. The whole reply must then be the single line [ACCEPT]. Discuss reasons or objections first, with [CONTINUE]; if anything should change, reply with the full corrected proposal and [FINAL].
+- ${NEEDS_USER}: something only the person can decide is left, so the work must stop. Write why.
 ${NO_SIDE_CHANNEL}${briefOf(me)}`;
 }
 
 function directorRules(me: Agent, other: Agent) {
-  return `[핑퐁 규칙 - 지시·피드백] 너는 "${me.role}"(지시·피드백)이고 "${other.role}"(실행)가 작업해. 중계자가 양쪽 답변 원문을 그대로 전달해.
-- 사용자의 목표를 바탕으로 실행자에게 줄 지시문을 쓴다. 첫 지시문에는 완료 기준을 분명히 적는다.
-- 실행자의 보고를 받으면 보고 내용과 실제 결과물(${workDir})을 직접 검토한다. 결과물을 직접 만들거나 고치지 않는다(파일 읽기와 검증용 실행은 된다).
-- 부족한 부분이 있으면 피드백과 추가 지시문을 쓴다. 완료 여부는 너만 판단한다.
-마지막 줄 표시:
-- [지시]: 실행자에게 보낼 지시문·피드백이다.
-- [완료]: 최초 목표와 완료 기준이 모두 충족됐다. 이 답변은 완료 보고로 쓴다(기준별 충족 근거, 결과물 위치). 실행 보고를 검토한 뒤에만 쓸 수 있다(첫 답변은 [지시] 또는 [사용자 판단 필요]).
-- ${NEEDS_USER}: 사용자만 정할 수 있는 문제가 있어 멈춰야 한다. 그 이유를 쓴다.
+  return `[PING-PONG RULES - DIRECTOR] You are "${me.role}" (Director), and "${other.role}" (Executor) does the work. The relay forwards the replies of both sides unchanged.
+- Write instructions for the Executor from the person's goal. State the completion criteria clearly in the first instructions.
+- When the Executor reports, check the report and the actual results (${workDir}) yourself. Do not create or change the results yourself (reading files and running checks are fine).
+- If something is missing, write feedback and further instructions. Only you decide when the work is done.
+Last-line marks:
+- [INSTRUCT]: instructions or feedback for the Executor.
+- [DONE]: the original goal and every completion criterion are met. Write this reply as the completion report (evidence per criterion, where the results are). Use it only after reviewing a report (your first reply may only be [INSTRUCT] or [NEEDS USER]).
+- ${NEEDS_USER}: something only the person can decide is left, so the work must stop. Write why.
 ${NO_SIDE_CHANNEL}${briefOf(me)}`;
 }
 
 function executorRules(me: Agent, other: Agent) {
-  return `[핑퐁 규칙 - 실행] 너는 "${me.role}"(실행)이고 "${other.role}"(지시·피드백)의 지시문에 따라 작업해. 중계자가 양쪽 답변 원문을 그대로 전달해. 파일은 ${workDir} 폴더 안에서만 만들고 고친다.
-- 작업 후 보고서에 작업 내용, 결과물 위치, 검증 결과(실행한 명령과 그 결과), 문제점과 남은 일을 정리한다.
-마지막 줄 표시:
-- [보고]: 이번 지시에 대한 결과 보고다.
-- ${NEEDS_USER}: 사용자만 정할 수 있는 문제가 있어 멈춰야 한다. 그 이유를 쓴다.
+  return `[PING-PONG RULES - EXECUTOR] You are "${me.role}" (Executor) and work by the instructions of "${other.role}" (Director). The relay forwards the replies of both sides unchanged. Create and change files only inside ${workDir}.
+- After the work, report what you did, where the results are, how you verified them (the commands you ran and their results), and the problems and what is left.
+Last-line marks:
+- [REPORT]: the result report for these instructions.
+- ${NEEDS_USER}: something only the person can decide is left, so the work must stop. Write why.
 ${NO_SIDE_CHANNEL}${briefOf(me)}`;
 }
 
@@ -459,7 +459,7 @@ const finalSection = (text: string): string | null => {
       fence = fence ? "" : open;
       return false;
     }
-    return !fence && /^#{1,6}\s*최종안\s*$/.test(l.trim());
+    return !fence && /^#{1,6}\s*Final proposal\s*$/.test(l.trim());
   });
   if (at < 0) return null;
   const body = lines.slice(at + 1);
@@ -471,24 +471,24 @@ const finalSection = (text: string): string | null => {
 function judge(r: Reply, pending: Final | null): Verdict {
   const own = finalSection(r.text);
   const who = r.agent.role;
-  if (r.mark === "[최종안]") {
+  if (r.mark === "[FINAL]") {
     return own
       ? { agreed: null, pending: { by: r.agent, path: r.path, text: own }, note: "" }
-      : { agreed: null, pending: null, note: `${who}가 [최종안]을 표시했지만 "## 최종안" 아래 전문이 없어서 최종안으로 보지 않았어.` };
+      : { agreed: null, pending: null, note: `${who} marked [FINAL], but there was no full text under "## Final proposal", so it was not taken as a final proposal.` };
   }
-  if (r.mark !== "[수락]") return { agreed: null, pending: null, note: "" };
+  if (r.mark !== "[ACCEPT]") return { agreed: null, pending: null, note: "" };
   if (pending === null || pending.by.key === r.agent.key) {
-    return { agreed: null, pending: null, note: `${who}가 [수락]을 표시했지만 수락할 상대의 직전 [최종안]이 없어서 합의로 보지 않았어.` };
+    return { agreed: null, pending: null, note: `${who} marked [ACCEPT], but there was no last [FINAL] from the other side to accept, so it was not taken as agreement.` };
   }
   return { agreed: pending, pending: null, note: "" };
 }
 
 const bareAccept: Check = (text, mark) =>
-  mark === "[수락]" && text.replace(/\r\n?/g, "\n").trim() !== "[수락]"
-    ? "[수락]은 상대의 직전 최종안을 조건 없이 받아들일 때 [수락] 한 줄로만 써야 해. 근거나 이견이 있으면 [계속], 고칠 점이 있으면 고친 최종안 전문과 [최종안]으로 다시 답해 줘."
+  mark === "[ACCEPT]" && text.replace(/\r\n?/g, "\n").trim() !== "[ACCEPT]"
+    ? "When you accept the other side's last final proposal unconditionally, the reply must be the single line [ACCEPT]. If you have reasons or objections, reply with [CONTINUE]; if something should change, reply again with the full corrected proposal and [FINAL]."
     : null;
 const noEarlyDone: Check = (_text, mark) =>
-  mark === "[완료]" ? "아직 실행 보고가 없어서 [완료]할 수 없어. 실행자에게 줄 첫 지시문 전문을 다시 써 줘." : null;
+  mark === "[DONE]" ? "There is no report yet, so you cannot use [DONE]. Write the full first instructions for the Executor again." : null;
 let openFinal: Final | null = null;
 
 interface Result {
@@ -500,74 +500,74 @@ interface Result {
 }
 
 async function debate(a: Agent, b: Agent): Promise<Result> {
-  let r = await turn(a, 1, `${debateRules(a, b)}\n\n주제: ${subject}\n\n주제에 대한 너의 최초 의견을 써 줘.`, MARKS.debate, bareAccept);
+  let r = await turn(a, 1, `${debateRules(a, b)}\n\nTopic: ${subject}\n\nWrite your first opinion on the topic.`, MARKS.debate, bareAccept);
   let verdict = judge(r, null);
   openFinal = verdict.pending;
   for (let i = 2; i <= maxRounds * 2; i++) {
     const to = i % 2 === 0 ? b : a;
-    const intro = i === 2 ? `${debateRules(b, a)}\n\n주제: ${subject}\n\n` : "";
-    const note = verdict.note ? `[중계 안내] ${verdict.note}\n\n` : "";
-    r = await turn(to, Math.ceil(i / 2), intro + note + quote(r, "라고 하는데 어떻게 생각해?"), MARKS.debate, bareAccept);
+    const intro = i === 2 ? `${debateRules(b, a)}\n\nTopic: ${subject}\n\n` : "";
+    const note = verdict.note ? `[RELAY NOTE] ${verdict.note}\n\n` : "";
+    r = await turn(to, Math.ceil(i / 2), intro + note + quote(r, "That is what they say. What do you think?"), MARKS.debate, bareAccept);
     verdict = judge(r, verdict.pending);
     if (verdict.agreed) return { outcome: "agreed", rounds: r.round, agreed: { final: verdict.agreed, accept: r } };
     openFinal = verdict.pending;
   }
-  return { outcome: "max_rounds", rounds: maxRounds, reason: `최대 라운드(${maxRounds})에 도달했지만 합의하지 못했습니다.` };
+  return { outcome: "max_rounds", rounds: maxRounds, reason: `Reached the round limit (${maxRounds}) without agreement.` };
 }
 
 async function direct(a: Agent, b: Agent): Promise<Result> {
-  let order = await turn(a, 1, `${directorRules(a, b)}\n\n사용자의 목표: ${subject}\n\n실행자에게 줄 첫 지시문을 완료 기준과 함께 써 줘.`, ["[지시]", NEEDS_USER], noEarlyDone);
+  let order = await turn(a, 1, `${directorRules(a, b)}\n\nThe person's goal: ${subject}\n\nWrite the first instructions for the Executor, with completion criteria.`, ["[INSTRUCT]", NEEDS_USER], noEarlyDone);
   for (let round = 1; ; round++) {
-    if (order.mark === "[완료]") return { outcome: "done", rounds: round - 1, done: order };
-    if (round > maxRounds) return { outcome: "max_rounds", rounds: maxRounds, reason: `최대 라운드(${maxRounds})에 도달했지만 지시자가 완료로 판단하지 않았습니다.` };
+    if (order.mark === "[DONE]") return { outcome: "done", rounds: round - 1, done: order };
+    if (round > maxRounds) return { outcome: "max_rounds", rounds: maxRounds, reason: `Reached the round limit (${maxRounds}) without the Director judging the work done.` };
     const intro = round === 1 ? `${executorRules(b, a)}\n\n` : "";
-    const report = await turn(b, round, intro + quote(order, "라고 지시하는데, 이 지시문대로 작업하고 결과를 보고해 줘."), MARKS.executor);
-    order = await turn(a, round + 1, quote(report, "라고 보고하는데, 보고와 실제 결과물을 검토하고 피드백해 줘."), MARKS.director);
+    const report = await turn(b, round, intro + quote(order, "These are the instructions. Carry them out and report the results."), MARKS.executor);
+    order = await turn(a, round + 1, quote(report, "This is the report. Review it and the actual results, and give feedback."), MARKS.director);
   }
 }
 
 function writeFinal(res: Result) {
   const body = res.agreed
-    ? `# 최종 합의안\n\n- 주제: ${subject}\n- 제안: ${res.agreed.final.by.role} (${res.agreed.final.path})\n- 수락: ${res.agreed.accept.agent.role} (${res.agreed.accept.path})\n- 라운드: ${res.rounds}, 교정 ${corrections}회\n\n${res.agreed.final.text}\n`
-    : `# 완료 보고\n\n- 목표: ${subject}\n- 완료 판단: ${res.done!.agent.role} (${res.done!.path})\n- 마지막 실행 보고: ${last.get("b")?.path ?? "없음"}\n- 결과물 폴더: ${workDir}\n- 라운드: ${res.rounds}, 교정 ${corrections}회\n\n${res.done!.text}\n`;
+    ? `# Agreed final proposal\n\n- Topic: ${subject}\n- Proposed by: ${res.agreed.final.by.role} (${res.agreed.final.path})\n- Accepted by: ${res.agreed.accept.agent.role} (${res.agreed.accept.path})\n- Rounds: ${res.rounds}, corrections: ${corrections}\n\n${res.agreed.final.text}\n`
+    : `# Completion report\n\n- Goal: ${subject}\n- Judged done by: ${res.done!.agent.role} (${res.done!.path})\n- Last report: ${last.get("b")?.path ?? "none"}\n- Results folder: ${workDir}\n- Rounds: ${res.rounds}, corrections: ${corrections}\n\n${res.done!.text}\n`;
   writeFileSync(join(dir, "final.md"), body);
 }
 
 function writeUnfinished(res: Result, agents: Agent[]) {
   const addr = progress.address;
   const check = addr === "local"
-    ? `${pendingPath}(남아 있으면 대기 중이던 요청)과 요청 파일`
-    : `\`hc get --json ${addr}\`(상태), \`hc read ${addr}\`(화면), \`hc attach ${addr}\`(직접 확인)`;
-  const parts = [`# 미완료: ${res.outcome}
+    ? `${pendingPath} (the waiting request, if it is still there) and the request files`
+    : `\`hc get --json ${addr}\` (state), \`hc read ${addr}\` (screen), \`hc attach ${addr}\` (look yourself)`;
+  const parts = [`# Unfinished: ${res.outcome}
 
-- 사유: ${res.reason}
-- ${mode === "debate" ? "주제" : "목표"}: ${subject}
-- 마지막 단계: ${progress.phase} (${progress.agent}, r${pad(progress.round)})
-- 전송 상태: ${deliveryText()}
-- 기대한 답변 경로: ${progress.expected} (${existsSync(progress.expected) ? "있음" : "없음"})
-- 그 탭 확인 방법: ${check}
-- 교정 횟수: ${corrections}
-- 전체 기록: ${transcript}
+- Reason: ${res.reason}
+- ${mode === "debate" ? "Topic" : "Goal"}: ${subject}
+- Last phase: ${progress.phase} (${progress.agent}, r${pad(progress.round)})
+- Delivery: ${deliveryText()}
+- Expected reply path: ${progress.expected} (${existsSync(progress.expected) ? "exists" : "missing"})
+- How to check that tab: ${check}
+- Corrections: ${corrections}
+- Full record: ${transcript}
 
-중계는 자동으로 다시 보내지 않았다. 전송 상태가 발송 확인이나 결과 불명이면 그 탭이 아직 작업 중일 수 있으니 화면을 확인한 뒤 다음 행동을 정한다.${res.outcome === "timeout" ? " 시간 초과는 중계만 멈춘 것이고, 기존 탭의 작업은 계속될 수 있다." : ""}
+The relay did not resend anything. If the delivery is sent or result unknown, the tab may still be working: check its screen before deciding what to do next.${res.outcome === "timeout" ? " A timeout stopped only the relay; the work in the tab may go on." : ""}
 
-아래는 남은 쟁점과 작업을 확인하기 위한 원문이다. 중계자가 요약하거나 고치지 않았다.`];
-  if (openFinal) parts.push(`## 아직 수락되지 않은 최종안 (${openFinal.by.role}, ${openFinal.path})\n\n${openFinal.text}`);
+Below are the originals for checking the open issues and the remaining work. The relay did not summarize or edit them.`];
+  if (openFinal) parts.push(`## Final proposal not yet accepted (${openFinal.by.role}, ${openFinal.path})\n\n${openFinal.text}`);
   for (const g of agents) {
     const r = last.get(g.key);
-    parts.push(r ? `## ${g.role}의 마지막 답변 (${r.path})\n\n${r.text}` : `## ${g.role}의 마지막 답변\n\n없음`);
+    parts.push(r ? `## Last reply of ${g.role} (${r.path})\n\n${r.text}` : `## Last reply of ${g.role}\n\nnone`);
   }
   writeFileSync(join(dir, "unfinished.md"), parts.join("\n\n") + "\n");
 }
 
-const roles = mode === "debate" ? ["A", "B"] : ["지시·피드백", "실행"];
+const roles = mode === "debate" ? ["A", "B"] : ["Director", "Executor"];
 const agents: Agent[] = [];
 let result: Result;
 try {
   await start("a", opt.a, opt["a-role"] ?? roles[0]!, textArg(opt["a-brief"]));
   await start("b", opt.b, opt["b-role"] ?? roles[1]!, textArg(opt["b-brief"]));
-  if (agents[0]!.address === agents[1]!.address) throw new Stop(`A와 B가 같은 터미널(${agents[0]!.address})입니다. 서로 다른 두 에이전트를 지정하세요.`, "error");
-  writeFileSync(transcript, `# 에이전트 핑퐁 ${mode} ${stamp}\n\n- ${mode === "debate" ? "주제" : "목표"}: ${subject}\n- 최대 라운드: ${maxRounds}, 직접 전달 한도: ${inlineLimit}자\n- 작업 폴더: ${workDir}\n${agents.map((g) => `- ${g.key.toUpperCase()} ${g.role}: ${g.address}${g.started ? " (new)" : ""}`).join("\n")}\n`);
+  if (agents[0]!.address === agents[1]!.address) throw new Stop(`A and B are the same terminal (${agents[0]!.address}). Give two different agents.`, "error");
+  writeFileSync(transcript, `# Agent Ping-Pong ${mode} ${stamp}\n\n- ${mode === "debate" ? "Topic" : "Goal"}: ${subject}\n- Max rounds: ${maxRounds}, inline limit: ${inlineLimit} characters\n- Work folder: ${workDir}\n${agents.map((g) => `- ${g.key.toUpperCase()} ${g.role}: ${g.address}${g.started ? " (new)" : ""}`).join("\n")}\n`);
   result = mode === "debate" ? await debate(agents[0]!, agents[1]!) : await direct(agents[0]!, agents[1]!);
 } catch (e) {
   if (!(e instanceof Stop)) throw e;
@@ -575,19 +575,19 @@ try {
 }
 const success = result.outcome === "agreed" || result.outcome === "done";
 if (existsSync(transcript)) {
-  appendFileSync(transcript, `\n---\n결과: ${result.outcome}${result.reason ? ` (${result.reason})` : ""}, 교정 ${corrections}회\n`);
+  appendFileSync(transcript, `\n---\nResult: ${result.outcome}${result.reason ? ` (${result.reason})` : ""}, corrections: ${corrections}\n`);
   if (success) writeFinal(result);
   else writeUnfinished(result, agents);
 }
 const cleanup: { address: string; kill: string; rm: string }[] = [];
 if (opt.close) {
   const attempt = (cmd: string, address: string) => hc([cmd, "--json", "--", address], Date.now() + startTimeout * 1000)
-    .then(() => "ok", (e: unknown) => (e instanceof Stop ? `실패: ${e.message}` : Promise.reject(e)));
+    .then(() => "ok", (e: unknown) => (e instanceof Stop ? `failed: ${e.message}` : Promise.reject(e)));
   for (const g of agents.filter((x) => x.started)) {
     const kill = await attempt("kill", g.address);
     const rm = await attempt("rm", g.address);
     cleanup.push({ address: g.address, kill, rm });
-    if (kill !== "ok" || rm !== "ok") console.error(`[pingpong] ${g.address} 정리 실패 - kill: ${kill}, rm: ${rm}`);
+    if (kill !== "ok" || rm !== "ok") console.error(`[pingpong] cleanup of ${g.address} failed - kill: ${kill}, rm: ${rm}`);
   }
 }
 console.log(JSON.stringify({

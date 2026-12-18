@@ -92,7 +92,7 @@ switch (cmd) {
       console.log(JSON.stringify({ error: { kind: "io", message: "mock send failed" } }));
       process.exit(1);
     }
-    const path = /저장해 줘: (\S+)/.exec(text)?.[1] ?? /방금 답변 전체를 (\S+) 파일에/.exec(text)?.[1];
+    const path = /(?:Save your full reply to|저장해 줘): (\S+)/.exec(text)?.[1] ?? /방금 답변 전체를 (\S+) 파일에/.exec(text)?.[1];
     if (act.write !== undefined && path) writeFileSync(path, act.write);
     if (act.status) term.status = act.status;
     if (act.app !== undefined) term.app = act.app;

@@ -1,12 +1,12 @@
 # Agent Skills
 
-[English](README.md) · [에이전트 핑퐁 사용 안내](docs/agent-pingpong.md)
+[English](README.md) · [에이전트 핑퐁 사용 안내](docs/agent-pingpong.ko.md)
 
 코딩 에이전트용 스킬 모음입니다. `skills/` 아래에서 필요한 스킬 폴더만 골라 설치할 수 있습니다.
 
 | 스킬 | 주요 기능 | 지원 환경 |
 | --- | --- | --- |
-| [에이전트 핑퐁](skills/agent-pingpong/SKILL.md) | 두 에이전트가 합의할 때까지 토론하거나, 한쪽이 작업하고 다른 쪽이 결과를 검토합니다. | Linux의 Ovis |
+| [에이전트 핑퐁](skills/agent-pingpong-ko/SKILL.md) | 두 에이전트가 합의할 때까지 토론하거나, 한쪽이 작업하고 다른 쪽이 결과를 검토합니다. | Linux의 Ovis |
 
 ## 에이전트 핑퐁
 
@@ -14,21 +14,25 @@ Ovis에서 검증한 비공식 커뮤니티 스킬입니다. 두 탭의 에이�
 
 ### 설치
 
+한국어판과 [영어판](README.md) 중 하나를 선택하세요. 기존에 `agent-pingpong` 이름으로 한국어판을 설치했다면 그대로 사용할 수 있습니다. 같은 이름으로 다시 설치하면 영어판으로 바뀝니다. 한국어판을 새로 설치할 때는 아래 명령을 사용하세요.
+
 Node.js와 Git이 설치된 환경에서 다음 명령을 실행하면 Codex의 모든 프로젝트에서 이 스킬을 사용할 수 있습니다. 기존 스킬을 수정해 사용 중이라면 먼저 백업하세요.
 
 ```sh
-npx skills@1.11.0 add Yoonwoo-Ha/agent-skills --skill agent-pingpong -a codex -g
+npx skills@1.11.0 add Yoonwoo-Ha/agent-skills --skill agent-pingpong-ko -a codex -g
 ```
 
-수동으로 설치할 때는 [스킬 폴더](skills/agent-pingpong)를 `~/.agents/skills/agent-pingpong/`에 복사하세요. `SKILL.md`와 `pingpong.ts`가 모두 필요합니다. 중계를 시작하는 에이전트에 설치하면 상대 탭은 중계 메시지로 지시를 받습니다.
+수동으로 설치할 때는 [스킬 폴더](skills/agent-pingpong-ko)를 `~/.agents/skills/agent-pingpong-ko/`에 복사하세요. `SKILL.md`와 `pingpong.ts`가 모두 필요합니다. 중계를 시작하는 에이전트에 설치하면 상대 탭은 중계 메시지로 지시를 받습니다.
 
 ### 사용 예시
 
 다른 에이전트 탭의 이름이 **검토**라면 현재 세션에서 이렇게 요청하세요.
 
-> 에이전트 핑퐁으로 ‘검토’ 탭과 배포 체크리스트에 복구 절차가 충분한지 토론해 줘. 합의한 권고안만 알려 주고 프로젝트는 수정하지 마.
+> 에이전트 핑퐁으로 ‘검토’ 탭과 배포 체크리스트에 ‘테스트 통과’만 있으면 충분한지 토론해 줘. 추가할 항목 하나에 합의하고 이유를 한 문장으로 설명해 줘. 프로젝트 파일은 수정하지 마.
 
-실행을 요청할 때는 작업할 탭과 허용 범위를 지정하세요. `pingpong-runs/`에는 답변 전문이 저장되므로 공유 전에 내용을 확인하세요. [모드별 예시와 동작 흐름](docs/agent-pingpong.md)을 참고하세요.
+합의에 성공하면 중계 결과가 `agreed`이고 `final.md`에 항목 하나와 이유 한 문장이 남습니다.
+
+실행을 요청할 때는 작업할 탭과 허용 범위를 지정하세요. `pingpong-runs/`에는 답변 전문이 저장되므로 공유 전에 내용을 확인하세요. [모드별 예시와 동작 흐름](docs/agent-pingpong.ko.md)을 참고하세요.
 
 ### 테스트
 

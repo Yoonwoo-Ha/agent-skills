@@ -10,9 +10,11 @@ A collection of skills for coding agents. Each directory under `skills/` contain
 
 ## Agent Ping-Pong
 
-An unofficial Ovis community skill. Start with two agent tabs that share a writable filesystem. The relay uses [Bun](https://bun.sh/) and the herdr-core CLI (`hc`). Both must be on PATH. The filesystem must support hard links. Internal prompts and control markers are in Korean.
+An unofficial Ovis community skill. Start with two agent tabs that share a writable filesystem. The relay uses [Bun](https://bun.sh/) and the herdr-core CLI (`hc`). Both must be on PATH. The filesystem must support hard links. The relay uses English prompts and control markers. For Korean, see [agent-pingpong-ko](README.ko.md).
 
 ### Install
+
+Choose one language per installation. Earlier releases used the name `agent-pingpong` for Korean. To keep an existing Korean installation, leave it in place and skip the command below.
 
 For a user-wide Codex installation, run this command with Node.js and Git available. Back up any existing copy of the skill first.
 
@@ -26,7 +28,9 @@ For a manual installation, copy the complete [skill directory](skills/agent-ping
 
 Open a second agent tab named **Review**. In the initiating agent's session, ask:
 
-> Use Agent Ping-Pong to debate with the Review tab whether our release checklist covers rollback. Give me the agreed recommendation. Do not edit the project.
+> Use Agent Ping-Pong to debate with the Review tab whether a release checklist with only “tests pass” is sufficient. Agree on one added check with a one-sentence rationale, without editing project files.
+
+On success the relay exits with code 0 and outcome `agreed`. Check `final.md` for one additional check and its rationale, and verify that the project files are unchanged.
 
 For execution, name the executor and the allowed work explicitly. The relay saves full replies in `pingpong-runs/`. Keep these records private. [See examples, diagrams and stopping rules](docs/agent-pingpong.md).
 

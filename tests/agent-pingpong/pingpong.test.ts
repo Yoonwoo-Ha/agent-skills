@@ -4,7 +4,7 @@ import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-const SCRIPT = resolve(import.meta.dir, "../../skills/agent-pingpong/pingpong.ts");
+const SCRIPT = resolve(import.meta.dir, "../../skills/agent-pingpong-ko/pingpong.ts");
 const BIN = resolve(import.meta.dir, "bin");
 if (Bun.which("hc", { PATH: BIN }) !== join(BIN, "hc")) {
   throw new Error("The mock hc must be executable before running these tests.");
@@ -48,9 +48,9 @@ function localDirector(dir: string, replies: string[]): FSWatcher {
   return w;
 }
 
-async function run(root: string, args: string[], self = "") {
+async function run(root: string, args: string[], self = "", script = SCRIPT) {
   const began = Date.now();
-  const p = Bun.spawn(["bun", SCRIPT, ...args], {
+  const p = Bun.spawn(["bun", script, ...args], {
     env: { ...process.env, PATH: `${BIN}:${process.env["PATH"]}`, MOCK_HC_DIR: root, HC_TERMINAL_ID: self },
     stdout: "pipe",
     stderr: "pipe",
@@ -563,3 +563,47 @@ test("a reply longer than --inline goes as its file path", async () => {
   expect(r.code).toBe(0);
   expect(sent(root)[1]!.text).toContain(`===== 지시·피드백 답변 원문: ${join(dir, "r01-a.md")} =====`);
 });
+
+const EN = resolve(import.meta.dir, "../../skills/agent-pingpong/pingpong.ts");
+for (const [locale, script, instruct, report, done, heading, final, accept, more, user] of [
+  ["en", EN, "[INSTRUCT]", "[REPORT]", "[DONE]", "## Final proposal", "[FINAL]", "[ACCEPT]", "[CONTINUE]", "[NEEDS USER]"],
+  ["ko", SCRIPT, "[지시]", "[보고]", "[완료]", "## 최종안", "[최종안]", "[수락]", "[계속]", "[사용자 판단 필요]"],
+] as const) {
+  const check = async (mode: string, a: string[], b: string[], extra: string[] = []) => {
+    const { root, dir } = setup([
+      { address: "t1", actions: a.map(write => ({ write })) },
+      { address: "t2", actions: b.map(write => ({ write })) },
+    ]);
+    const flag = mode === "direct" ? "--goal" : "--topic";
+    const r = await run(root, [mode, "--a", "t1", "--b", "t2", flag, "Review", "--dir", dir, ...extra], "", script);
+    if (locale === "en") expect(sent(root).map(m => m.text).join("")).not.toMatch(/[가-힣]/);
+    return { ...r, root, dir };
+  };
+
+  test(`${locale}: correct early completion and relay full reports through a revision`, async () => {
+    const report1 = "First line\n\n  evidence\n" + report;
+    const r = await check("direct", [done, "Check\n" + instruct, "Retry\n" + instruct, "Verified\n" + done], [report1, "Fixed\n" + report]);
+    expect([r.code, r.json.outcome, r.json.corrections]).toEqual([0, "done", 1]);
+    expect(sent(r.root)[3]!.text).toContain(report1);
+    expect(readFileSync(join(r.dir, "final.md"), "utf8")).toContain("Verified");
+  });
+
+  test(`${locale}: ignore fenced example, reject mixed acceptance, accept revised proposal`, async () => {
+    const draft = heading + "\n    exact draft\n" + final;
+    const r = await check("debate", ["```\n" + draft + "\n```\n" + final, "Revise\n" + more, "Reasons\n" + accept, accept], ["Example only\n" + more, draft]);
+    expect([r.code, r.json.outcome, r.json.corrections]).toEqual([0, "agreed", 1]);
+    expect(readFileSync(join(r.dir, "final.md"), "utf8")).toContain("\n    exact draft\n");
+  });
+
+  test(`${locale}: unresolved decisions stop with a record`, async () => {
+    const r = await check("direct", [instruct], ["Choose a target\n" + user]);
+    expect([r.code, r.json.outcome]).toEqual([3, "needs_user"]);
+    expect(unfinished(r.dir)).toContain("Choose a target");
+  });
+
+  test(`${locale}: a fenced example cannot be accepted`, async () => {
+    const r = await check("debate", ["```\n" + heading + "\nexample\n```\n" + final], [accept], ["--max-rounds", "1"]);
+    expect([r.code, r.json.outcome]).toEqual([2, "max_rounds"]);
+    expect(existsSync(join(r.dir, "final.md"))).toBe(false);
+  });
+}
