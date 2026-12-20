@@ -22,7 +22,7 @@ Node.js와 Git이 설치된 환경에서 다음 명령을 실행하면 Codex의 
 npx skills@1.11.0 add Yoonwoo-Ha/agent-skills --skill agent-pingpong-ko -a codex -g
 ```
 
-수동으로 설치할 때는 [스킬 폴더](skills/agent-pingpong-ko)를 `~/.agents/skills/agent-pingpong-ko/`에 복사하세요. `SKILL.md`와 `pingpong.ts`가 모두 필요합니다. 중계를 시작하는 에이전트에 설치하면 상대 탭은 중계 메시지로 지시를 받습니다.
+수동으로 설치할 때는 [스킬 폴더](skills/agent-pingpong-ko)를 `~/.agents/skills/agent-pingpong-ko/`에 복사하세요. `SKILL.md`와 `pingpong.ts`가 모두 필요하며, `pingpong-bg.sh`는 중계를 백그라운드로 실행합니다. 중계를 시작하는 에이전트에 설치하면 상대 탭은 중계 메시지로 지시를 받습니다.
 
 ### 사용 예시
 
@@ -34,9 +34,11 @@ npx skills@1.11.0 add Yoonwoo-Ha/agent-skills --skill agent-pingpong-ko -a codex
 
 실행을 요청할 때는 작업할 탭과 허용 범위를 지정하세요. `pingpong-runs/`에는 답변 전문이 저장되므로 공유 전에 내용을 확인하세요. [모드별 예시와 동작 흐름](docs/agent-pingpong.ko.md)을 참고하세요.
 
+검토 탭이 다른 탭에 지시하는 동안에도 검토 탭과 계속 대화하려면 `pingpong-bg.sh start`로 중계를 백그라운드에서 실행하세요. 대화 턴이 끝날 때까지 기다린 뒤 보고를 전달하며, `status`와 `stop`으로 상태를 보고 중단할 수 있습니다. [백그라운드 중계 안내](docs/agent-pingpong.ko.md#백그라운드-중계)를 참고하세요.
+
 ### 테스트
 
-저장소 루트에서 `bun test tests/agent-pingpong`을 실행하세요. 테스트는 모의 `hc`와 임시 폴더를 사용하며 실제 탭이 필요하지 않습니다.
+저장소 루트에서 `bun test tests/agent-pingpong`을 실행하세요. 테스트는 모의 `hc`와 임시 폴더를 사용하며 실제 탭이 필요하지 않습니다. `bash tests/agent-pingpong/live/live-hc-check.sh`는 격리된 코어와 가짜 에이전트로 실제 `hc`에서 전달과 백그라운드 실행을 다시 확인합니다.
 
 ## 라이선스
 

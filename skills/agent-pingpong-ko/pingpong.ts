@@ -24,7 +24,7 @@ interface Final { by: Agent; path: string; text: string }
 interface Verdict { agreed: Final | null; pending: Final | null; note: string }
 
 class Stop extends Error {
-  constructor(message: string, readonly outcome: Outcome) { super(message); }
+  constructor(message: string, readonly outcome: Outcome, readonly exit?: number) { super(message); }
 }
 
 const NEEDS_USER = "[사용자 판단 필요]";
@@ -195,7 +195,7 @@ async function hc(args: string[], deadline = Infinity): Promise<any> {
   const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
   clearTimeout(timer);
   if (killed) throw new Stop(`hc ${args[0]}가 마감 시각까지 끝나지 않아 강제로 멈췄습니다.`, "timeout");
-  if (code !== 0) throw new Stop(`hc ${args[0]} failed (exit ${code}): ${(err || out).trim()}`, "error");
+  if (code !== 0) throw new Stop(`hc ${args[0]} failed (exit ${code}): ${(err || out).trim()}`, "error", code);
   let value: unknown;
   try {
     value = JSON.parse(out);
@@ -224,6 +224,7 @@ function asSent(r: any, agent: Agent): WaitResult {
   return asWait(r.wait, agent, "발송 뒤 대기");
 }
 
+const STATUS_MISMATCH = 10;
 const secondsLeft = (deadline: number) => String(Math.min(600, Math.max(1, Math.ceil((deadline - Date.now()) / 1000))));
 const progress = { agent: "", address: "", round: 0, phase: "시작 전", deliveries: [] as string[], expected: "", since: Date.now() };
 const deliveryText = () => progress.deliveries.join(" → ") || "없음";
@@ -249,12 +250,15 @@ async function settle(agent: Agent, first: WaitResult | null, deadline = Infinit
   }
 }
 
-async function ready(agent: Agent, deadline: number): Promise<void> {
+async function ready(agent: Agent, deadline: number): Promise<string> {
   for (;;) {
     const now = await hc(["get", "--json", "--", agent.address], deadline);
     if (now.state !== "live") throw new Stop(`${agent.role}(${agent.address})가 더 이상 실행 중이 아닙니다. 메시지를 보내지 않았습니다.`, "error");
     if (!now.status?.app) throw new Stop(`${agent.role}(${agent.address})에 에이전트가 없습니다(일반 셸). 메시지를 보내지 않았습니다.`, "error");
-    if (now.status.state !== "working") return settle(agent, { ended: true, reason: "status", status: now.status.state });
+    if (now.status.state !== "working") {
+      await settle(agent, { ended: true, reason: "status", status: now.status.state });
+      return now.status.state;
+    }
     step("기존 작업 대기");
     await settle(agent, null, deadline, "기존 작업");
   }
@@ -339,13 +343,25 @@ async function deliver(agent: Agent, round: number, kind: string, text: string, 
   let state = "발송 안 함";
   let sent: WaitResult | null = null;
   try {
-    step(`${kind} 준비`);
-    await ready(agent, deadline);
-    step(`${kind} 발송`);
-    state = "결과 불명";
-    sent = asSent(await hc(["send", "--json", "--wait", "--timeout", secondsLeft(deadline), "--", agent.address, text], deadline), agent);
+    let answer: any;
+    for (;;) {
+      step(`${kind} 준비`);
+      const status = await ready(agent, deadline);
+      step(`${kind} 발송`);
+      state = "결과 불명";
+      const guard = status === "idle" ? ["--if", "idle"] : [];
+      try {
+        answer = await hc(["send", "--json", "--wait", "--timeout", secondsLeft(deadline), ...guard, "--", agent.address, text], deadline);
+        break;
+      } catch (e) {
+        if (!(e instanceof Stop && e.exit === STATUS_MISMATCH && guard.length > 0)) throw e;
+        state = "발송 안 함";
+        step(`${kind}: 입력 직전에 탭이 작업을 시작해 아무것도 입력하지 않았고 다시 기다림`);
+      }
+    }
+    sent = asSent(answer, agent);
     if (sent?.reason === "not_started") throw new Stop(`${agent.role}(${agent.address})에 보낸 차례가 시작되지 않았습니다(not_started).`, "error");
-    state = "발송 확인";
+    state = answer.started !== undefined && answer.status === "working" ? "발송 확인(입력 당시 탭이 작업 중)" : "발송 확인";
   } catch (e) {
     if (e instanceof Stop) state = `${state}: ${e.message}`;
     throw e;

@@ -24,7 +24,7 @@ interface Final { by: Agent; path: string; text: string }
 interface Verdict { agreed: Final | null; pending: Final | null; note: string }
 
 class Stop extends Error {
-  constructor(message: string, readonly outcome: Outcome) { super(message); }
+  constructor(message: string, readonly outcome: Outcome, readonly exit?: number) { super(message); }
 }
 
 const NEEDS_USER = "[NEEDS USER]";
@@ -195,7 +195,7 @@ async function hc(args: string[], deadline = Infinity): Promise<any> {
   const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
   clearTimeout(timer);
   if (killed) throw new Stop(`hc ${args[0]} did not finish by the deadline and was stopped.`, "timeout");
-  if (code !== 0) throw new Stop(`hc ${args[0]} failed (exit ${code}): ${(err || out).trim()}`, "error");
+  if (code !== 0) throw new Stop(`hc ${args[0]} failed (exit ${code}): ${(err || out).trim()}`, "error", code);
   let value: unknown;
   try {
     value = JSON.parse(out);
@@ -224,6 +224,7 @@ function asSent(r: any, agent: Agent): WaitResult {
   return asWait(r.wait, agent, "post-send wait");
 }
 
+const STATUS_MISMATCH = 10;
 const secondsLeft = (deadline: number) => String(Math.min(600, Math.max(1, Math.ceil((deadline - Date.now()) / 1000))));
 const progress = { agent: "", address: "", round: 0, phase: "not started", deliveries: [] as string[], expected: "", since: Date.now() };
 const deliveryText = () => progress.deliveries.join(" → ") || "none";
@@ -249,12 +250,15 @@ async function settle(agent: Agent, first: WaitResult | null, deadline = Infinit
   }
 }
 
-async function ready(agent: Agent, deadline: number): Promise<void> {
+async function ready(agent: Agent, deadline: number): Promise<string> {
   for (;;) {
     const now = await hc(["get", "--json", "--", agent.address], deadline);
     if (now.state !== "live") throw new Stop(`${agent.role}(${agent.address}) is no longer running. No message was sent.`, "error");
     if (!now.status?.app) throw new Stop(`${agent.role}(${agent.address}) has no agent (a plain shell). No message was sent.`, "error");
-    if (now.status.state !== "working") return settle(agent, { ended: true, reason: "status", status: now.status.state });
+    if (now.status.state !== "working") {
+      await settle(agent, { ended: true, reason: "status", status: now.status.state });
+      return now.status.state;
+    }
     step("waiting for current work");
     await settle(agent, null, deadline, "current work");
   }
@@ -339,13 +343,25 @@ async function deliver(agent: Agent, round: number, kind: string, text: string, 
   let state = "not sent";
   let sent: WaitResult | null = null;
   try {
-    step(`${kind}: preparing`);
-    await ready(agent, deadline);
-    step(`${kind}: sending`);
-    state = "result unknown";
-    sent = asSent(await hc(["send", "--json", "--wait", "--timeout", secondsLeft(deadline), "--", agent.address, text], deadline), agent);
+    let answer: any;
+    for (;;) {
+      step(`${kind}: preparing`);
+      const status = await ready(agent, deadline);
+      step(`${kind}: sending`);
+      state = "result unknown";
+      const guard = status === "idle" ? ["--if", "idle"] : [];
+      try {
+        answer = await hc(["send", "--json", "--wait", "--timeout", secondsLeft(deadline), ...guard, "--", agent.address, text], deadline);
+        break;
+      } catch (e) {
+        if (!(e instanceof Stop && e.exit === STATUS_MISMATCH && guard.length > 0)) throw e;
+        state = "not sent";
+        step(`${kind}: the tab got busy before the text went in; nothing was typed, waiting again`);
+      }
+    }
+    sent = asSent(answer, agent);
     if (sent?.reason === "not_started") throw new Stop(`The turn sent to ${agent.role}(${agent.address}) did not start (not_started).`, "error");
-    state = "sent";
+    state = answer.started !== undefined && answer.status === "working" ? "sent (the tab was working when it went in)" : "sent";
   } catch (e) {
     if (e instanceof Stop) state = `${state}: ${e.message}`;
     throw e;

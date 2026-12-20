@@ -51,6 +51,44 @@ bun "$P" debate --a local --b <B address> --dir <new folder> --topic "..."      
      from one for the current request when it starts after the change.
 5. **Check the result**: the final JSON's `outcome` (`done` / `agreed`, exit 0, and `final.md`), else `unfinished.md`.
 
+## Background relay between two existing tabs
+
+When both sides are existing tabs (for example a review tab A and an executor tab B), the relay can run on its own,
+so the person can keep talking with the review tab or with this session. It never creates a tab.
+
+```sh
+L="$HOME/.agents/skills/agent-pingpong-ko/pingpong-bg.sh"  # next to pingpong.ts
+"$L" start --dir <new folder> direct --a <review tab> --b <executor tab> --goal @goal.md --turn-timeout 86400
+"$L" start --tmux --dir <new folder> debate --a <tab> --b <tab> --topic "..."  # the same, in its own tmux session
+"$L" status --dir <folder>  # running or ended (exit code), the last progress lines, the record files
+"$L" stop --dir <folder>    # ends the relay only; the tabs keep working
+```
+
+`start` checks that `bun`, `hc` and `setsid` (or `tmux`) are on PATH, that the folder is new and its parent writable,
+and that both addresses are running agent tabs; it refuses `new:` and `local`. Every pingpong option after the mode is
+passed on. The relay output goes to `<dir>/relay.log` and its exit code to `<dir>/relay.exit`.
+
+- **While the person talks with the review tab**, a report or opinion is sent only when that tab is not `working`.
+  The relay waits through the person's turns, then sends the whole text. The wait counts against `--turn-timeout`
+  (default 3600 s), so give a background run a longer one.
+- **No interruption.** A tab reporting `idle` gets the text through `hc send --if idle`: if a turn started just
+  before, `hc` exits 10 (`status_mismatch`, "nothing was typed") and the relay waits again. `hc` 0.1.23 takes only
+  `idle` or `working` for `--if`, and a tab resting at another word refuses `--if idle` (checked: "tN is done, not
+  idle"), so such a tab (Codex reports `done`) is checked again right before the send and gets the text without a
+  guard. A turn that starts during `hc`'s own wait before typing (a few seconds of quiet) cannot be prevented then;
+  `hc` reports the status the text met, and the record shows `발송 확인(입력 당시 탭이 작업 중)`. `hc` also holds the text while the person
+  types a draft, up to 60 s after their last key; send or clear drafts.
+- **Why `--wait` stays.** `hc send --wait` returns when the turn that this text started ends. The relay sends only to
+  a tab that is not working, and after that call it keeps checking the status, so the person's later turns are waited
+  out too before the reply file is read.
+- **Stops.** A tab that waits for an approval or a question (`blocked`), exits, or is a plain shell stops the run as
+  in a foreground run. After a `발송 확인` or `결과 불명` delivery the relay never resends.
+- **Stop and resume.** `stop` ends the relay's process group or tmux session, writes `stopped` to `relay.exit` and
+  leaves no `unfinished.md`: read the last delivery state in `transcript.md`. A run cannot be resumed. Check the tabs
+  (`hc get --json`, `hc read`), then start a new run in a new folder with a goal that points to the earlier records.
+- **Failure records.** `status` shows the state and the last lines; `relay.log` ends with the result JSON;
+  `unfinished.md` gives the delivery state, the expected reply path and how to check the tab.
+
 ## Modes
 
 **direct (지시·피드백 ↔ 실행).** A writes an instruction with completion criteria from the person's goal; the relay

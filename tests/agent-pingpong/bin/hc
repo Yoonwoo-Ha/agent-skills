@@ -1,17 +1,19 @@
 #!/usr/bin/env bun
 // Mock of the hc CLI for pingpong tests. Terminals and their scripted replies live in $MOCK_HC_DIR/state.json;
-// every send is appended to $MOCK_HC_DIR/sent.log and every kill/rm to killed.log. It never touches a real terminal;
-// `run` only adds a terminal to state.json, shaped by its `spawn` entry.
+// every send that types is appended to $MOCK_HC_DIR/sent.log (with its --if guard and the status the text met) and
+// every kill/rm to killed.log. It never touches a real terminal; `run` only adds a terminal to state.json, shaped by
+// its `spawn` entry. `send --if S` refuses with exit 10 (status_mismatch), typing nothing, unless the status is S.
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 interface Action {
   write?: string; status?: string; app?: string | null; hang?: boolean; fail?: boolean; raw?: string;
-  flat?: boolean; notStarted?: boolean;
+  flat?: boolean; notStarted?: boolean; exit?: boolean; poke?: Partial<Term> & { address: string };
 }
 interface Term {
   address: string; name?: string; app?: string | null; status: string; actions: Action[];
   afterWait?: Partial<Term>; raw?: { get?: string; wait?: string };
+  busyWaits?: number; raceTo?: string; finished?: boolean;
 }
 
 const stateDir = process.env["MOCK_HC_DIR"]!;
@@ -63,9 +65,17 @@ if (raw !== undefined) {
 }
 switch (cmd) {
   case "get":
-    answer({ address: term.address, name: term.name ?? null, state: "live", status: term.app === null ? null : { app: term.app ?? "mock", state: term.status } });
+    answer({ address: term.address, name: term.name ?? null, state: term.finished ? "finished" : "live", status: term.app === null ? null : { app: term.app ?? "mock", state: term.status } });
     break;
   case "wait":
+    if (term.finished) {
+      answer({ ended: true, reason: "exit", status: null, terminal: term.address });
+      break;
+    }
+    if (term.status === "working" && term.busyWaits !== undefined && --term.busyWaits <= 0) {
+      term.status = "idle";
+      delete term.busyWaits;
+    }
     if (term.status === "working" && term.afterWait) {
       Object.assign(term, term.afterWait);
       delete term.afterWait;
@@ -76,7 +86,19 @@ switch (cmd) {
     break;
   case "send": {
     const text = pos[1] ?? "";
-    appendFileSync(join(stateDir, "sent.log"), JSON.stringify({ to: term.address, text }) + "\n");
+    const at = rest.indexOf("--if");
+    const guard = at >= 0 && (dash < 0 || at < dash) ? rest[at + 1] : undefined;
+    if (term.raceTo) {
+      term.status = term.raceTo;
+      delete term.raceTo;
+    }
+    if (guard !== undefined && term.status !== guard) {
+      writeFileSync(statePath, JSON.stringify(state));
+      console.log(JSON.stringify({ error: { kind: "status_mismatch", message: `status is ${term.status}, not ${guard}` } }));
+      process.exit(10);
+    }
+    appendFileSync(join(stateDir, "sent.log"), JSON.stringify({ to: term.address, text, if: guard ?? null, met: term.status }) + "\n");
+    const met = term.status;
     const act = term.actions.shift() ?? {};
     if (act.hang) {
       writeFileSync(statePath, JSON.stringify(state));
@@ -96,9 +118,13 @@ switch (cmd) {
     if (act.write !== undefined && path) writeFileSync(path, act.write);
     if (act.status) term.status = act.status;
     if (act.app !== undefined) term.app = act.app;
-    const wait = { children: [], ended: true, exit_code: null, reason: "status", signal: null, status: term.status, terminal: term.address };
+    if (act.exit) term.finished = true;
+    if (act.poke) Object.assign(state.terminals.find((t) => t.address === act.poke!.address)!, act.poke);
+    const wait = act.exit
+      ? { children: [], ended: true, exit_code: 0, reason: "exit", signal: null, status: null, terminal: term.address }
+      : { children: [], ended: true, exit_code: null, reason: "status", signal: null, status: term.status, terminal: term.address };
     if (act.notStarted) answer({ started: false, turn: 1 });
-    else answer(act.flat ? wait : { started: true, status: term.status, turn: 1, wait });
+    else answer(act.flat ? wait : { started: true, status: met, turn: 1, wait });
     break;
   }
   case "kill":

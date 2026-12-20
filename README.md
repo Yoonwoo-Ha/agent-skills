@@ -22,7 +22,7 @@ For a user-wide Codex installation, run this command with Node.js and Git availa
 npx skills@1.11.0 add Yoonwoo-Ha/agent-skills --skill agent-pingpong -a codex -g
 ```
 
-For a manual installation, copy the complete [skill directory](skills/agent-pingpong) to `~/.agents/skills/agent-pingpong/`. The relay needs both `SKILL.md` and `pingpong.ts`. Install it for the agent starting the relay. The second tab receives its instructions through Ovis.
+For a manual installation, copy the complete [skill directory](skills/agent-pingpong) to `~/.agents/skills/agent-pingpong/`. The relay needs both `SKILL.md` and `pingpong.ts`; `pingpong-bg.sh` runs it in the background. Install it for the agent starting the relay. The second tab receives its instructions through Ovis.
 
 ### Try it
 
@@ -34,9 +34,11 @@ On success the relay exits with code 0 and outcome `agreed`. Check `final.md` fo
 
 For execution, name the executor and the allowed work explicitly. The relay saves full replies in `pingpong-runs/`. Keep these records private. [See examples, diagrams and stopping rules](docs/agent-pingpong.md).
 
+To keep talking with a review tab while it directs another tab, run the relay in the background with `pingpong-bg.sh start`; it waits for your conversation turn to end before it delivers a report, and `status` and `stop` show and end the run. [See the background relay guide](docs/agent-pingpong.md#background-relay).
+
 ### Tests
 
-From the repository root, run `bun test tests/agent-pingpong`. The tests use a mock `hc` and temporary directories. They require no live agent tabs.
+From the repository root, run `bun test tests/agent-pingpong`. The tests use a mock `hc` and temporary directories. They require no live agent tabs. `bash tests/agent-pingpong/live/live-hc-check.sh` repeats the delivery and background checks against a real `hc`, in an isolated core with stand-in agents.
 
 ## License
 

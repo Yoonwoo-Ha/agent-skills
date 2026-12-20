@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, watch, writeFileSync, type FSWatcher } from "node:fs";
 import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 const SCRIPT = resolve(import.meta.dir, "../../skills/agent-pingpong-ko/pingpong.ts");
 const BIN = resolve(import.meta.dir, "bin");
@@ -14,9 +14,13 @@ afterEach(() => cleanup.splice(0).forEach((f) => f()));
 
 interface Term {
   address: string; name?: string; app?: string | null; status?: string;
-  actions?: { write?: string; status?: string; app?: string | null; hang?: boolean; fail?: boolean; raw?: string; flat?: boolean; notStarted?: boolean }[];
+  actions?: {
+    write?: string; status?: string; app?: string | null; hang?: boolean; fail?: boolean; raw?: string; flat?: boolean;
+    notStarted?: boolean; exit?: boolean; poke?: { address: string; status?: string; busyWaits?: number; raceTo?: string; finished?: boolean };
+  }[];
   afterWait?: { status?: string; app?: string | null };
   raw?: { get?: string; wait?: string };
+  busyWaits?: number; finished?: boolean;
 }
 
 interface MockOptions { hang?: string[]; runRaw?: string; runFail?: boolean; cleanupFail?: boolean }
@@ -606,4 +610,173 @@ for (const [locale, script, instruct, report, done, heading, final, accept, more
     expect([r.code, r.json.outcome]).toEqual([2, "max_rounds"]);
     expect(existsSync(join(r.dir, "final.md"))).toBe(false);
   });
+}
+
+function waitForFile(path: string, ms: number): Promise<string> {
+  const read = () => (existsSync(path) ? readFileSync(path, "utf8").trim() : "");
+  return new Promise((done, fail) => {
+    if (read()) return done(read());
+    const w = watch(dirname(path), () => {
+      if (!read()) return;
+      clearTimeout(timer);
+      w.close();
+      done(read());
+    });
+    const timer = setTimeout(() => { w.close(); fail(new Error(`${path} did not appear within ${ms} ms`)); }, ms);
+    cleanup.push(() => { clearTimeout(timer); w.close(); });
+  });
+}
+
+for (const [locale, script, instruct, report, done, sentWord, notSent, unknown, delivery] of [
+  ["en", EN, "[INSTRUCT]", "[REPORT]", "[DONE]", "sent", "not sent", "result unknown", "- Delivery: "],
+  ["ko", SCRIPT, "[지시]", "[보고]", "[완료]", "발송 확인", "발송 안 함", "결과 불명", "- 전송 상태: "],
+] as const) {
+  const launcher = join(dirname(script), "pingpong-bg.sh");
+  const reportText = `full report line 1\nfull report line 2\n${report}`;
+  const toA = (root: string) => sent(root).filter((m) => m.to === "t1");
+
+  test(`${locale}: a report waits through several check-ins while the review tab works, then goes in whole once it is idle`, async () => {
+    const { root, dir } = setup([
+      { address: "t1", actions: [{ write: `go\n${instruct}` }, { write: `ok\n${done}` }] },
+      { address: "t2", actions: [{ write: reportText, poke: { address: "t1", status: "working", busyWaits: 3 } }] },
+    ]);
+    const r = await run(root, ["direct", "--a", "t1", "--b", "t2", "--goal", "g", "--dir", dir], "", script);
+    expect([r.code, r.json.outcome]).toEqual([0, "done"]);
+    expect(toA(root).length).toBe(2);
+    expect(toA(root)[1]).toMatchObject({ if: "idle", met: "idle" });
+    expect(toA(root)[1]!.text).toContain(reportText);
+    expect(r.out.split("\n").filter((l) => l.includes(locale === "en" ? "current work wait segment ended (status: working)" : "기존 작업 대기 구간 끝(상태: working)")).length).toBe(2);
+  });
+
+  test(`${locale}: when the review tab gets busy just before the text goes in, nothing is typed and the relay waits again`, async () => {
+    const { root, dir } = setup([
+      { address: "t1", actions: [{ write: `go\n${instruct}` }, { write: `ok\n${done}` }] },
+      { address: "t2", actions: [{ write: reportText, poke: { address: "t1", raceTo: "working", busyWaits: 1 } }] },
+    ]);
+    const r = await run(root, ["direct", "--a", "t1", "--b", "t2", "--goal", "g", "--dir", dir], "", script);
+    expect([r.code, r.json.outcome]).toEqual([0, "done"]);
+    expect(toA(root).map((m) => m.met)).toEqual(["idle", "idle"]);
+    expect(toA(root)[1]!.text).toContain(reportText);
+    expect(r.out).toContain(locale === "en" ? "nothing was typed, waiting again" : "아무것도 입력하지 않았고 다시 기다림");
+    expect(r.json.delivery).toBe(`${sentWord} (${locale === "en" ? "request" : "요청"})`);
+  });
+
+  test(`${locale}: a tab whose resting status is not idle is sent to without the idle guard`, async () => {
+    const { root, dir } = setup([
+      { address: "t1", status: "done", actions: [{ write: `go\n${instruct}` }, { write: `ok\n${done}` }] },
+      { address: "t2", actions: [{ write: reportText }] },
+    ]);
+    const r = await run(root, ["direct", "--a", "t1", "--b", "t2", "--goal", "g", "--dir", dir], "", script);
+    expect([r.code, r.json.outcome]).toEqual([0, "done"]);
+    expect(toA(root).map((m) => m.if)).toEqual([null, null]);
+  });
+
+  test(`${locale}: a done tab that got busy just before the text went in is recorded as such`, async () => {
+    const { root, dir } = setup([
+      { address: "t1", status: "done", actions: [{ write: `go\n${instruct}` }, { write: `ok\n${done}` }] },
+      { address: "t2", actions: [{ write: reportText, poke: { address: "t1", raceTo: "working", busyWaits: 1 } }] },
+    ]);
+    const r = await run(root, ["direct", "--a", "t1", "--b", "t2", "--goal", "g", "--dir", dir], "", script);
+    expect(toA(root).map((m) => m.met)).toEqual(["done", "working"]);
+    expect(readFileSync(join(dir, "transcript.md"), "utf8")).toContain(locale === "en" ? "(request, sent (the tab was working when it went in))" : "(요청, 발송 확인(입력 당시 탭이 작업 중))");
+    expect(r.json.outcome).toBe("done");
+  });
+
+  test(`${locale}: a failed send is recorded as unknown and never resent`, async () => {
+    const { root, dir } = setup([{ address: "t1", actions: [{ write: `go\n${instruct}` }] }, { address: "t2", actions: [{ fail: true }, { write: reportText }] }]);
+    const r = await run(root, ["direct", "--a", "t1", "--b", "t2", "--goal", "g", "--dir", dir], "", script);
+    expect([r.code, r.json.outcome]).toEqual([1, "error"]);
+    expect(sent(root).filter((m) => m.to === "t2").length).toBe(1);
+    expect(unfinished(dir)).toContain(delivery + unknown);
+  });
+
+  test(`${locale}: a tab that exits while working on a request, or before it, is recorded and not sent to again`, async () => {
+    const during = setup([{ address: "t1", actions: [{ write: `go\n${instruct}` }] }, { address: "t2", actions: [{ exit: true }, { write: reportText }] }]);
+    const a = await run(during.root, ["direct", "--a", "t1", "--b", "t2", "--goal", "g", "--dir", during.dir], "", script);
+    expect([a.code, a.json.outcome]).toEqual([1, "error"]);
+    expect(sent(during.root).filter((m) => m.to === "t2").length).toBe(1);
+    expect(unfinished(during.dir)).toContain(`${delivery}${sentWord} (`);
+    const before = setup([{ address: "t1", actions: [{ write: `go\n${instruct}`, poke: { address: "t2", finished: true } }] }, { address: "t2" }]);
+    const b = await run(before.root, ["direct", "--a", "t1", "--b", "t2", "--goal", "g", "--dir", before.dir], "", script);
+    expect([b.code, b.json.outcome]).toEqual([1, "error"]);
+    expect(sent(before.root).filter((m) => m.to === "t2").length).toBe(0);
+    expect(unfinished(before.dir)).toContain(`${delivery}${notSent}: `);
+  });
+
+  const bg = (root: string, args: string[], extraEnv: Record<string, string> = {}) =>
+    Bun.spawn(["bash", launcher, ...args], {
+      env: { ...process.env, PATH: `${BIN}:${process.env["PATH"]}`, MOCK_HC_DIR: root, HC_TERMINAL_ID: "", ...extraEnv },
+      stdout: "pipe", stderr: "pipe",
+    });
+  const bgRun = async (root: string, args: string[], extraEnv: Record<string, string> = {}) => {
+    const p = bg(root, args, extraEnv);
+    const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+    return { out, err, code };
+  };
+  const twoTabs = () => setup([
+    { address: "t1", actions: [{ write: `go\n${instruct}` }, { write: `ok\n${done}` }] },
+    { address: "t2", actions: [{ write: reportText }] },
+  ]);
+
+  test(`${locale}: the launcher refuses new tabs, local, unknown tabs and a used folder`, async () => {
+    const { root, dir } = twoTabs();
+    const fresh = join(root, "fresh");
+    for (const [a, b] of [["new:claude", "t2"], ["local", "t2"], ["t1", "t9"]]) {
+      expect([a, b, (await bgRun(root, ["start", "--dir", fresh, "direct", "--a", a!, "--b", b!, "--goal", "g"])).code]).toEqual([a, b, 64]);
+    }
+    writeFileSync(join(dir, "old.txt"), "x");
+    expect((await bgRun(root, ["start", "--dir", dir, "direct", "--a", "t1", "--b", "t2", "--goal", "g"])).code).toBe(64);
+    expect(existsSync(fresh)).toBe(false);
+    expect(sent(root).length).toBe(0);
+  });
+
+  test(`${locale}: the launcher runs a relay as a background process and reports its end`, async () => {
+    const { root } = twoTabs();
+    const run = join(root, "bg-run");
+    const started = await bgRun(root, ["start", "--dir", run, "direct", "--a", "t1", "--b", "t2", "--goal", "g"]);
+    expect(started.code).toBe(0);
+    expect(await waitForFile(join(run, "relay.exit"), 20_000)).toBe("0");
+    expect(existsSync(join(run, "final.md"))).toBe(true);
+    const status = await bgRun(root, ["status", "--dir", run]);
+    expect(status.out).toContain(locale === "en" ? "state: ended (exit 0)" : "상태: 끝남(종료 0)");
+    expect(readFileSync(join(run, "relay.log"), "utf8")).toContain('"outcome": "done"');
+  }, 30_000);
+
+  test(`${locale}: a background run waits while the review tab works through the person's turn, then delivers once it is idle`, async () => {
+    const { root } = setup([
+      { address: "t1", actions: [{ write: `go\n${instruct}` }, { write: `ok\n${done}` }] },
+      { address: "t2", actions: [{ write: reportText, poke: { address: "t1", status: "working", busyWaits: 3 } }] },
+    ]);
+    const run = join(root, "bg-busy");
+    expect((await bgRun(root, ["start", "--dir", run, "direct", "--a", "t1", "--b", "t2", "--goal", "g"])).code).toBe(0);
+    expect(await waitForFile(join(run, "relay.exit"), 20_000)).toBe("0");
+    const log = readFileSync(join(run, "relay.log"), "utf8");
+    expect(log.split("\n").filter((l) => l.includes(locale === "en" ? "current work wait segment ended (status: working)" : "기존 작업 대기 구간 끝(상태: working)")).length).toBe(2);
+    expect(toA(root)[1]).toMatchObject({ if: "idle", met: "idle" });
+    expect(toA(root)[1]!.text).toContain(reportText);
+  }, 30_000);
+
+  test(`${locale}: stopping a background relay ends its whole process group and leaves the tabs alone`, async () => {
+    const { root } = setup([{ address: "t1", actions: [{ write: `go\n${instruct}` }] }, { address: "t2", actions: [{ hang: true }] }]);
+    const run = join(root, "bg-stop");
+    expect((await bgRun(root, ["start", "--dir", run, "direct", "--a", "t1", "--b", "t2", "--goal", "g"])).code).toBe(0);
+    const pid = Number(readFileSync(join(run, "relay.pid"), "utf8"));
+    expect((await bgRun(root, ["status", "--dir", run])).out).toContain(locale === "en" ? "state: running" : "상태: 실행 중");
+    expect((await bgRun(root, ["stop", "--dir", run])).code).toBe(0);
+    expect(readFileSync(join(run, "relay.exit"), "utf8").trim()).toBe("stopped");
+    expect(() => process.kill(-pid, 0)).toThrow();
+    expect(existsSync(join(root, "killed.log"))).toBe(false);
+  }, 30_000);
+
+  test.skipIf(!Bun.which("tmux"))(`${locale}: the launcher can run the relay in its own tmux session`, async () => {
+    const { root } = twoTabs();
+    const tmuxDir = mkdtempSync(join(tmpdir(), "pp-tmux-"));
+    cleanup.push(() => { Bun.spawnSync(["tmux", "kill-server"], { env: { ...process.env, TMUX_TMPDIR: tmuxDir } }); rmSync(tmuxDir, { recursive: true, force: true }); });
+    const run = join(root, "bg-tmux");
+    const started = await bgRun(root, ["start", "--tmux", "--dir", run, "direct", "--a", "t1", "--b", "t2", "--goal", "g"], { TMUX_TMPDIR: tmuxDir, TMUX: "" });
+    expect(started.code).toBe(0);
+    expect(existsSync(join(run, "relay.tmux"))).toBe(true);
+    expect(await waitForFile(join(run, "relay.exit"), 20_000)).toBe("0");
+    expect(existsSync(join(run, "final.md"))).toBe(true);
+  }, 30_000);
 }
