@@ -69,14 +69,14 @@ case $cmd in
     if [ $use_tmux = 1 ]; then
       session="pp-$(basename "$dir" | tr -c 'A-Za-z0-9_-' '-' | cut -c1-40)-$$"
       envs=(-e "PATH=$PATH")
-      while IFS= read -r v; do envs+=(-e "$v=${!v}"); done < <(compgen -e | grep '^HC_' || true)
+      while IFS= read -r v; do envs+=(-e "$v=${!v}"); done < <(compgen -e | grep '^HC_' | grep -vx HC_TERMINAL_ID || true)
       echo "$session" > "$dir/relay.tmux"
       tmux new-session -d -s "$session" -c "$dir" "${envs[@]}" bash -c \
-        'set -o pipefail; bun "$1" "${@:3}" --dir "$2" 2>&1 | tee "$2/relay.log"; echo $? > "$2/relay.exit"' \
+        'set -o pipefail; env -u HC_TERMINAL_ID bun "$1" "${@:3}" --dir "$2" 2>&1 | tee "$2/relay.log"; echo $? > "$2/relay.exit"' \
         _ "$relay" "$dir" "$@"
       echo "started in tmux session $session (watch: tmux attach -t $session, detach with Ctrl-b d)"
     else
-      setsid bash -c 'echo $$ > "$2/relay.pid"; bun "$1" "${@:3}" --dir "$2" > "$2/relay.log" 2>&1; echo $? > "$2/relay.exit"' \
+      setsid bash -c 'echo $$ > "$2/relay.pid"; env -u HC_TERMINAL_ID bun "$1" "${@:3}" --dir "$2" > "$2/relay.log" 2>&1; echo $? > "$2/relay.exit"' \
         _ "$relay" "$dir" "$@" < /dev/null > /dev/null 2>&1 &
       echo $! > "$dir/relay.pid"
       echo "started as a background process (log: $dir/relay.log)"

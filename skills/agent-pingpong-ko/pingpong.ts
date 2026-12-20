@@ -274,7 +274,7 @@ async function start(key: "a" | "b", spec: string, role: string, brief: string):
     const got = await hc(["get", "--json", "--", spec], deadline);
     if (got.state !== "live") throw new Stop(`${spec} is not live.`, "error");
     if (!got.status?.app) throw new Stop(`${spec}(${got.address})에는 에이전트가 없습니다(일반 셸). 메시지를 보내지 않았습니다.`, "error");
-    if (self && got.address === self) throw new Stop(`${spec}(${got.address})는 중계를 실행한 자기 터미널이라 자기 답을 기다리게 됩니다. 자기 자신은 --a local로 참여하세요.`, "error");
+    if (self && got.address === self) throw new Stop(`${spec}(${got.address})는 중계를 실행한 자기 터미널이라 자기 답을 기다리게 됩니다. 이 탭을 원격 주소로 쓰려면 이 터미널 밖에서 실행하는 pingpong-bg.sh로 시작하세요.`, "error");
     agents.push({ key, role, brief, address: got.address, started: false });
     return;
   }

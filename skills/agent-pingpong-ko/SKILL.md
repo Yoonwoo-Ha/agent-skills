@@ -21,8 +21,9 @@ can keep talking with either tab or with this session. The relay never creates a
 1. **Get both addresses from the person.** Ask which tab is A (debate: the first speaker; direct: the reviewing
    Director) and which is B (the other side; direct: the Executor). Match a named tab with `hc get --json <t>`
    (`labels["ovis.tab"]`, `labels["ovis.workspace"]`, `status.app`); `hc ls --table` shows only folders, and several
-   tabs can share one. If a tab was not named, a name matches no tab or several, or it is this session's own
-   terminal, do not guess and do not create a tab: ask the person for the address.
+   tabs can share one. If a tab was not named, or a name matches no tab or several, do not guess and do not create a
+   tab: ask the person for the address. A may be this session's own tab (for example the review tab the person is
+   talking with): its address is `$HC_TERMINAL_ID`, and it is passed like any other address.
 2. **Start** the relay with a new folder:
 
    ```sh
@@ -35,6 +36,9 @@ can keep talking with either tab or with this session. The relay never creates a
    `start` checks that `bun`, `hc` and `setsid` (or `tmux`) are on PATH, that the folder is new and its parent
    writable, and that both addresses are running agent tabs; it refuses `new:` and `local`. Every pingpong option
    after the mode is passed on. The relay output goes to `<dir>/relay.log` and its exit code to `<dir>/relay.exit`.
+   Run it from this tab as it is: `start` drops this tab's `HC_TERMINAL_ID` from the relay's environment, so the relay
+   runs outside the tab and treats it as a remote address (`--a "$HC_TERMINAL_ID"`). If `start` refuses or fails,
+   report its message and ask; never switch to `--a local` or `pingpong.ts` to get around it.
 3. **Check and report.** `"$L" status --dir <folder>` shows whether it runs or ended (exit code), the last progress
    lines and the record files. When it ends, report from `final.md` (`agreed` or `done`, exit 0) or `unfinished.md`.
    `"$L" stop --dir <folder>` ends the relay only; the tabs keep working.
@@ -201,6 +205,8 @@ each agent's last reply verbatim. A run stopped before it began has `transcript`
 ## Rules
 
 - Never guess an address and never create a tab for a run: when the person has not named both tabs, ask.
+- Keep A and B as tab addresses. When the background relay refuses or fails, report it and ask; never fall back to
+  `--a local`, which is only for a run the person asked to do manually.
 - On `blocked`, tell the person which tab (`hc attach <t>`; Ctrl+\ detaches). Never answer a dialog or press keys in
   an agent's tab yourself.
 - Existing tabs are the person's: never kill one the run did not start. Agents it started stay alive unless `--close`.

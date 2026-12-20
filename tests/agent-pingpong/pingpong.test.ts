@@ -768,6 +768,37 @@ for (const [locale, script, instruct, report, done, sentWord, notSent, unknown, 
     expect(existsSync(join(root, "killed.log"))).toBe(false);
   }, 30_000);
 
+  for (const useTmux of [false, true]) {
+    test.skipIf(useTmux && !Bun.which("tmux"))(`${locale}: started from the review tab itself (${useTmux ? "tmux" : "setsid"}), the relay keeps that tab as remote A, never local`, async () => {
+      const { root } = twoTabs();
+      const run = join(root, useTmux ? "self-tmux" : "self-setsid");
+      const extra: Record<string, string> = { HC_TERMINAL_ID: "t1" };
+      if (useTmux) {
+        const tmuxDir = mkdtempSync(join(tmpdir(), "pp-tmux-"));
+        cleanup.push(() => { Bun.spawnSync(["tmux", "kill-server"], { env: { ...process.env, TMUX_TMPDIR: tmuxDir } }); rmSync(tmuxDir, { recursive: true, force: true }); });
+        Object.assign(extra, { TMUX_TMPDIR: tmuxDir, TMUX: "" });
+      }
+      const started = await bgRun(root, ["start", ...(useTmux ? ["--tmux"] : []), "--dir", run, "direct", "--a", "t1", "--b", "t2", "--goal", "g"], extra);
+      expect(started.code).toBe(0);
+      expect(await waitForFile(join(run, "relay.exit"), 20_000)).toBe("0");
+      const log = readFileSync(join(run, "relay.log"), "utf8");
+      const result = JSON.parse(log.slice(log.lastIndexOf("\n{") + 1));
+      expect([result.outcome, result.agents.map((g: { address: string }) => g.address)]).toEqual(["done", ["t1", "t2"]]);
+      expect(sent(root).map((m) => m.to)).toEqual(["t1", "t2", "t1"]);
+      expect(readdirSync(run).some((n) => n.includes("request") || n === "local-pending.json")).toBe(false);
+    }, 30_000);
+  }
+
+  test(`${locale}: the launcher never turns a refused tab into --a local`, async () => {
+    const { root } = twoTabs();
+    const run = join(root, "no-local");
+    const r = await bgRun(root, ["start", "--dir", run, "direct", "--a", "t9", "--b", "t2", "--goal", "g"], { HC_TERMINAL_ID: "t1" });
+    expect(r.code).toBe(64);
+    expect(existsSync(run)).toBe(false);
+    expect(sent(root).length).toBe(0);
+    expect((await bgRun(root, ["start", "--dir", run, "direct", "--a", "local", "--b", "t2", "--goal", "g"], { HC_TERMINAL_ID: "t1" })).code).toBe(64);
+  });
+
   test.skipIf(!Bun.which("tmux"))(`${locale}: the launcher can run the relay in its own tmux session`, async () => {
     const { root } = twoTabs();
     const tmuxDir = mkdtempSync(join(tmpdir(), "pp-tmux-"));

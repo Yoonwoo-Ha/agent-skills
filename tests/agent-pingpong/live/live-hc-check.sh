@@ -5,6 +5,7 @@
 #   2. pingpong-bg.sh runs (setsid with an idle and a done review tab, tmux with the Korean skill): the review tab plays a
 #      person's conversation turn while the executor reports; the report must wait for it and never go in during it
 #   3. pingpong-bg.sh status and stop on a run that waits for a busy tab
+#   4. self-launch: the launcher started with the review tab's HC_TERMINAL_ID (as when run from that tab) keeps it as remote A
 # usage: bash tests/agent-pingpong/live/live-hc-check.sh   (from the repository root; needs bun, hc, python3, tmux)
 set -uo pipefail
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
@@ -37,13 +38,15 @@ for st in idle done working; do
 done
 
 relay_case() {
-  local name=$1 skill=$2 rest=$3 tmux_flag=$4 waited=$5
+  local name=$1 skill=$2 rest=$3 tmux_flag=$4 waited=$5 self=${6:-}
   local run="$root/run-$name" rlog="$root/review-$name.log" elog="$root/exec-$name.log"
   local review exec
   review=$(term python3 "$fake" review "$rest" "$rlog" 4)
   exec=$(term python3 "$fake" executor idle "$elog")
   until_reported "$review" && until_reported "$exec" || { echo "$name: the fake agents never reported a status"; return; }
-  "${iso[@]}" bash "$repo/skills/$skill/pingpong-bg.sh" start $tmux_flag --dir "$run" direct --a "$review" --b "$exec" --goal g --turn-timeout 60 >/dev/null \
+  local launch=("${iso[@]}")
+  [ -n "$self" ] && launch+=("HC_TERMINAL_ID=$review")
+  "${launch[@]}" bash "$repo/skills/$skill/pingpong-bg.sh" start $tmux_flag --dir "$run" direct --a "$review" --b "$exec" --goal g --turn-timeout 60 >/dev/null \
     || { echo "$name: start failed"; return; }
   until_file "$run/relay.exit" || echo "$name: no relay.exit within 120 s"
   local interjected
@@ -53,6 +56,7 @@ relay_case() {
     "$(grep -c "$waited" "$run/relay.log")" "$interjected"
   "${iso[@]}" bash "$repo/skills/$skill/pingpong-bg.sh" status --dir "$run" | head -1
   grep -E '^## r0[0-9] → ' "$run/transcript.md" | sed "s/^/  $name transcript: /"
+  [ -n "$self" ] && echo "  $name: launched with HC_TERMINAL_ID=$review; agents=$(sed -n 's/.*"address": "\([^"]*\)".*/\1/p' "$run/relay.log" | tr '\n' ' '); --a local files (request, local-pending)=$(ls "$run" | grep -c -E 'request|local-pending')"
   hc kill --json -- "$review" >/dev/null 2>&1; hc kill --json -- "$exec" >/dev/null 2>&1
 }
 echo "== 2. background runs"
@@ -72,3 +76,7 @@ pid=$(cat "$run/relay.pid")
 echo "relay.exit=$(cat "$run/relay.exit") group_alive=$(kill -0 -- "-$pid" 2>/dev/null && echo yes || echo no) busy_tab=$(hc get --json -- "$busy" | sed -n 's/.*"state":"\([a-z]*\)","status".*/\1/p')"
 "${iso[@]}" bash "$repo/skills/agent-pingpong/pingpong-bg.sh" status --dir "$run" | head -1
 tail -n 1 "$run/relay.log"
+
+echo "== 4. self-launch from the review tab (HC_TERMINAL_ID set to tab A)"
+relay_case self-setsid agent-pingpong idle "" "current work wait segment ended (status: working)" self
+relay_case self-tmux-ko agent-pingpong-ko idle --tmux "기존 작업 대기 구간 끝(상태: working)" self

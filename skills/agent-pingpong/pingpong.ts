@@ -274,7 +274,7 @@ async function start(key: "a" | "b", spec: string, role: string, brief: string):
     const got = await hc(["get", "--json", "--", spec], deadline);
     if (got.state !== "live") throw new Stop(`${spec} is not live.`, "error");
     if (!got.status?.app) throw new Stop(`${spec}(${got.address}) has no agent (a plain shell). No message was sent.`, "error");
-    if (self && got.address === self) throw new Stop(`${spec}(${got.address}) is the terminal running this relay, so it would wait for its own reply. Take part yourself with --a local.`, "error");
+    if (self && got.address === self) throw new Stop(`${spec}(${got.address}) is the terminal running this relay, so it would wait for its own reply. Start the relay with pingpong-bg.sh, which runs it outside this terminal and keeps this tab as a remote address.`, "error");
     agents.push({ key, role, brief, address: got.address, started: false });
     return;
   }
