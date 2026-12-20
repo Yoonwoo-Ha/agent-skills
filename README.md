@@ -22,19 +22,17 @@ For a user-wide Codex installation, run this command with Node.js and Git availa
 npx skills@1.11.0 add Yoonwoo-Ha/agent-skills --skill agent-pingpong -a codex -g
 ```
 
-For a manual installation, copy the complete [skill directory](skills/agent-pingpong) to `~/.agents/skills/agent-pingpong/`. The relay needs both `SKILL.md` and `pingpong.ts`; `pingpong-bg.sh` runs it in the background. Install it for the agent starting the relay. The second tab receives its instructions through Ovis.
+For a manual installation, copy the complete [skill directory](skills/agent-pingpong) to `~/.agents/skills/agent-pingpong/`. The skill needs `SKILL.md`, `pingpong.ts` and `pingpong-bg.sh`, which runs the relay in the background. Install it for the agent that starts the relay. The two tabs receive their instructions through `hc`.
 
 ### Try it
 
-Open a second agent tab named **Review**. In the initiating agent's session, ask:
+Open two agent tabs named **Plan** and **Review**. In any agent session with the skill, ask:
 
-> Use Agent Ping-Pong to debate with the Review tab whether a release checklist with only “tests pass” is sufficient. Agree on one added check with a one-sentence rationale, without editing project files.
+> Use Agent Ping-Pong to have the Plan tab and the Review tab debate whether a release checklist with only “tests pass” is sufficient. Agree on one added check with a one-sentence rationale, without editing project files.
 
-On success the relay exits with code 0 and outcome `agreed`. Check `final.md` for one additional check and its rationale, and verify that the project files are unchanged.
+The agent starts the relay in the background with `pingpong-bg.sh` between those two tabs, so you can keep talking with either tab meanwhile. It asks for a tab address instead of guessing when a tab is not named or the name is ambiguous, and it never creates a tab. On success `pingpong-bg.sh status` shows exit 0, and `final.md` holds one additional check and its rationale. Verify that the project files are unchanged.
 
-For execution, name the executor and the allowed work explicitly. The relay saves full replies in `pingpong-runs/`. Keep these records private. [See examples, diagrams and stopping rules](docs/agent-pingpong.md).
-
-To keep talking with a review tab while it directs another tab, run the relay in the background with `pingpong-bg.sh start`; it waits for your conversation turn to end before it delivers a report, and `status` and `stop` show and end the run. [See the background relay guide](docs/agent-pingpong.md#background-relay).
+For execution, name the reviewing tab, the executing tab and the allowed work explicitly. The relay saves full replies in `pingpong-runs/`. Keep these records private. [See examples, diagrams and stopping rules](docs/agent-pingpong.md). Running the starting session itself as one side (`--a local`) is an advanced, manual mode: it stops when that session turns to another conversation. [See its limits](docs/agent-pingpong.md#advanced-the-starting-session-as-a-side).
 
 ### Tests
 

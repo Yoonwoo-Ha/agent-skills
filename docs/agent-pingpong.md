@@ -2,46 +2,11 @@
 
 [Installation](../README.md) · [한국어](agent-pingpong.ko.md) · [Full operating instructions](../skills/agent-pingpong/SKILL.md)
 
-The initiating session can take part as A with `--a local`. The relay uses `hc` to contact B and records each turn. Name the tab you want to use. Multiple tabs can share the same working directory.
+Agent Ping-Pong relays complete replies between two agent tabs. By default the relay runs in the background between two tabs that are already open, so you can keep talking with either tab, or with the agent that started it, while it runs. Name both tabs in your request. If a tab is not named, or a name matches no tab or several, the agent asks for the address instead of guessing, and it never creates a tab. Multiple tabs can share the same working directory.
 
-## Debate
+## How it runs
 
-> Use Agent Ping-Pong with the Review tab to debate the default for this feature. Consider existing users and report only the agreed proposal.
-
-```mermaid
-flowchart LR
-    A[Proposal] --> B[Independent review]
-    B -->|Changes| A
-    B -->|Accept unchanged| C[Agreed draft]
-```
-
-Either side may propose a complete draft under `## Final proposal` ending in `[FINAL]`. The other side accepts it by replying with only `[ACCEPT]`. When arguments repeat, ask what evidence would change the decision.
-
-## Direct
-
-> Use Agent Ping-Pong with the Work tab. Have it check the project README and fix only broken internal links. Review the changes and test results yourself.
-
-```mermaid
-flowchart LR
-    A[Director sets criteria] --> B[Executor works and reports]
-    B --> C[Director checks evidence]
-    C -->|More work| B
-    C -->|Criteria met| D[Completion report]
-```
-
-The director checks the actual output. If a failure keeps recurring, use a minimal test to distinguish likely causes. For existing projects, specify the authorized directory with `--work-dir`. The default is a new run's `work/` folder. The agent still runs with its own filesystem permissions.
-
-## Handoff
-
-> Use Agent Ping-Pong to agree on a fix with the Review tab and wait for my approval. After approval, have the Work tab make only the agreed changes and review them yourself.
-
-The initiating agent coordinates two separate runs. Agreement alone does not authorize edits. Record the approved work, exclusions and verification criteria. Pass only the authorized tasks to the executor.
-
-## Background relay
-
-> Use Agent Ping-Pong in the background: have the Review tab direct the Work tab and review its results. I will keep talking with the Review tab meanwhile.
-
-When both tabs are already open, the relay can run as its own process. It never creates a tab. Use `pingpong-bg.sh` from the skill directory.
+The agent you ask starts `pingpong-bg.sh` from the skill directory, then checks on it and reports the result.
 
 ```sh
 L=~/.agents/skills/agent-pingpong/pingpong-bg.sh
@@ -57,6 +22,39 @@ Add `--tmux` to run it in a tmux session you can watch with `tmux attach -t <ses
 - **Stops:** an approval or question (`blocked`), a closed tab or a plain shell stops the run as in a foreground run. `stop` writes `stopped` to `relay.exit` and leaves no `unfinished.md`.
 - **Resume:** runs cannot be resumed. Read the last delivery state in `transcript.md` or `unfinished.md`, check the tabs with `hc get --json` and `hc read`, then start again in a new folder. Do not resend a message marked `sent` or `result unknown` before checking the tab.
 - **Failure records:** see the `status` output, `relay.log` (it ends with the result JSON) and `unfinished.md` (delivery state, expected reply path, how to check the tab).
+
+## Debate
+
+> Use Agent Ping-Pong to have the Plan tab and the Review tab debate the default for this feature. Consider existing users and report only the agreed proposal.
+
+```mermaid
+flowchart LR
+    A[Proposal] --> B[Independent review]
+    B -->|Changes| A
+    B -->|Accept unchanged| C[Agreed draft]
+```
+
+Either side may propose a complete draft under `## Final proposal` ending in `[FINAL]`. The other side accepts it by replying with only `[ACCEPT]`. When arguments repeat, ask what evidence would change the decision.
+
+## Direct
+
+> Use Agent Ping-Pong: have the Review tab direct the Work tab to check the project README and fix only broken internal links, and review the changes and test results.
+
+```mermaid
+flowchart LR
+    A[Director sets criteria] --> B[Executor works and reports]
+    B --> C[Director checks evidence]
+    C -->|More work| B
+    C -->|Criteria met| D[Completion report]
+```
+
+The director checks the actual output. If a failure keeps recurring, use a minimal test to distinguish likely causes. For existing projects, specify the authorized directory with `--work-dir`. The default is a new run's `work/` folder. The agent still runs with its own filesystem permissions.
+
+## Handoff
+
+> Use Agent Ping-Pong to have the Plan tab and the Review tab agree on a fix and wait for my approval. After approval, have the Review tab direct the Work tab to make only the agreed changes.
+
+The agent you asked coordinates two separate background runs. Agreement alone does not authorize edits. Record the approved work, exclusions and verification criteria. Pass only the authorized tasks to the executor.
 
 ## Records and limits
 
@@ -74,3 +72,7 @@ Use trusted tabs and share only the context needed for the task. Long replies ar
 ## Compatibility
 
 Development used Linux, Bun 1.4.4 and herdr-core CLI 0.1.23. Ovis sessions included Codex with OmO and Codex with Antigravity. Other versions and agent combinations may behave differently. The automated suite uses a mock CLI.
+
+## Advanced: the starting session as a side
+
+For compatibility and manual use, the agent that starts the relay can itself be A with `--a local` (`pingpong.ts` directly, not `pingpong-bg.sh`). It must then keep answering the relay's requests itself. An agent such as Codex works only within its own turns, so once it ends its turn or you talk with it about something else, nobody answers, and the run stops after `--local-timeout` (default 3600 s). Use this only when that session stays on the relay until it ends. See the [operating instructions](../skills/agent-pingpong/SKILL.md#advanced-this-session-as-a---a-local-manual).
