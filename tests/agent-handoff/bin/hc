@@ -4,8 +4,9 @@
 // status on each later get / wait call, in order; `raceTo` switches the status just before a send; `send` makes the
 // send fail after typing ("error") or answer with garbage ("garbage"). `createdMs`, `tab`, `workspace` and `cwd` appear in
 // get as created_ms, labels["ovis.tab"], labels["ovis.workspace"] and cwd; `ls` lists every tab like the real hc.
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+// sent.log also notes, for each final.md / result.json path in the text, whether that file existed when it was typed.
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 
 interface Tab {
   address: string; name?: string; app?: string | null; status: string; state?: string;
@@ -57,7 +58,8 @@ switch (cmd) {
     if (guard !== undefined && t.status !== guard) {
       answer({ error: { hint: "nothing was typed", kind: "status_mismatch", message: `${t.address} is ${t.status}, not ${guard}` } }, 10);
     }
-    appendFileSync(join(dir, "sent.log"), JSON.stringify({ to: t.address, text: pos[1] ?? "", if: guard ?? null, met: t.status }) + "\n");
+    const files = Object.fromEntries([...(pos[1] ?? "").matchAll(/(\/\S+\/(?:final\.md|result\.json))/g)].map((m) => [basename(m[1]!), existsSync(m[1]!)]));
+    appendFileSync(join(dir, "sent.log"), JSON.stringify({ to: t.address, text: pos[1] ?? "", if: guard ?? null, met: t.status, files }) + "\n");
     if (t.send === "error") answer({ error: { kind: "io", message: "mock send failed" } }, 1);
     if (t.send === "garbage") answer("???");
     answer({ started: t.status === "working", status: t.status, turn: 1 });

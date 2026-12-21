@@ -41,7 +41,7 @@ npx skills@1.11.0 add Yoonwoo-Ha/agent-skills --skill agent-pingpong-ko -a codex
 
 ## 에이전트 핸드오프
 
-기본은 계속 에이전트 핑퐁입니다. 에이전트 핸드오프는 이미 열린 두 탭을 위한 대안으로, 각 쪽이 최종 답변을 저장하고 `push` 명령 하나를 실행하면 상대 탭이 작업 중일 때 기다렸다가 라운드와 답변 파일 경로를 전달하고 끝납니다. 두 탭 모두 Bun과 `hc`가 필요하며, 새 탭을 만들거나 local 방식을 쓰지 않습니다. 영어판은 `agent-handoff`입니다.
+기본은 계속 에이전트 핑퐁입니다. 에이전트 핸드오프는 이미 열린 두 탭을 위한 대안으로, 각 쪽이 최종 답변을 저장하고 `push` 명령 하나를 실행하면 상대 탭이 작업 중일 때 기다렸다가 라운드와 답변 파일 경로를 전달하고 끝납니다. 종료 표시는 결과를 기록한 뒤 상대 탭에 요청 대신 종료 알림을 한 번 보냅니다. 두 탭 모두 Bun과 `hc`가 필요하며, 새 탭을 만들거나 local 방식을 쓰지 않습니다. 영어판은 `agent-handoff`입니다.
 
 ```sh
 npx skills@1.11.0 add Yoonwoo-Ha/agent-skills --skill agent-handoff-ko -a codex -g

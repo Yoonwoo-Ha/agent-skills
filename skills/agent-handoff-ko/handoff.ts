@@ -53,7 +53,10 @@ A와 B는 서로 다른 실행 중인 에이전트 탭의 주소(또는 이름)�
   notSent: (why: string) => `전달하지 못했습니다: ${why}. 상대 탭에는 아무것도 입력하지 않았으니, 문제를 해결한 뒤 다시 push하세요.`,
   unknown: (why: string) => `전달 결과 불명: ${why}. 도착했을 수도 있으며 자동으로 다시 보내지 않습니다. hc read로 상대 탭을 확인하세요.`,
   sent: (to: string) => `${to}에 전달했습니다. 이제 턴을 끝내세요.`,
-  endedRun: (outcome: string, file: string | null) => `실행이 끝났습니다: ${outcome}${file ? `(${file})` : ""}. 아무것도 보내지 않았으니 사용자에게 보고하세요.`,
+  none: "없음",
+  endedRun: (outcome: string, file: string | null, to: string) => `실행이 끝났습니다: ${outcome}${file ? `(${file})` : ""}. 종료 알림을 ${to}에 전달했습니다. 턴을 끝내고 사용자에게 보고하세요.`,
+  noticeFailed: (outcome: string, file: string | null, why: string) => `실행이 끝났고(${outcome}${file ? `, ${file}` : ""}) 결과는 그대로 남아 있습니다. 상대 탭에 종료 알림을 전달하지 못했습니다: ${why}. 상대 탭이 알림을 받지 못했다고 사용자에게 알리세요.`,
+  noticeUnknown: (outcome: string, why: string) => `실행이 끝났고(${outcome}) 결과는 그대로 남아 있습니다. 종료 알림이 도착했는지 알 수 없습니다: ${why}. 다시 보내지 않으니 hc read로 상대 탭을 확인하고 사용자에게 알리세요.`,
   why: {
     blocked: (t: string) => `${t}가 사람의 승인이나 답을 기다리는 중`, error: (t: string) => `${t}가 오류를 보고함`,
     notLive: (t: string) => `${t}가 더 이상 실행 중이 아님`, shell: (t: string) => `${t}에 에이전트가 없음(일반 셸)`,
@@ -63,7 +66,7 @@ A와 B는 서로 다른 실행 중인 에이전트 탭의 주소(또는 이름)�
     interrupted: "push가 신호로 중단됨",
     sendFailed: (code: number) => `hc send가 종료 코드 ${code} 또는 읽을 수 없는 응답으로 끝남`,
   },
-  tags: { sent: "발송 확인", unknown: "결과 불명", ended: "종료" },
+  tags: { sent: "발송 확인", unknown: "결과 불명", ended: "종료", noticeSent: "종료 알림 발송 확인", noticeNotSent: "종료 알림 발송 안 함", noticeUnknown: "종료 알림 결과 불명" },
   log: {
     waiting: "상대 탭이 작업 중이라 기다림", segment: (s: string) => `대기 구간 끝(상태: ${s})`,
     raceAfterWait: "경합: 대기가 끝난 직후 상대 탭이 다시 작업 중이라 다시 기다림",
@@ -71,6 +74,8 @@ A와 B는 서로 다른 실행 중인 에이전트 탭의 주소(또는 이름)�
     sendIdle: "상태 idle: --if idle로 전송", sendOther: (s: string) => `전송 직전 상태 ${s}를 다시 확인함: 조건 없이 전송`,
     sent: (met: string) => `${T.tags.sent}(입력 당시 상태: ${met})`, unknown: (why: string) => `${T.tags.unknown}: ${why}`,
     notSent: (why: string) => `발송 안 함: ${why}`, ended: (outcome: string) => `${T.tags.ended}: ${outcome}`,
+    noticeSent: (met: string) => `${T.tags.noticeSent}(입력 당시 상태: ${met})`,
+    noticeNotSent: (why: string) => `${T.tags.noticeNotSent}: ${why}`, noticeUnknown: (why: string) => `${T.tags.noticeUnknown}: ${why}`,
     tabRenamed: (was: string | null, now: string | null) => `경고: Ovis 탭 이름이 바뀜(${was ?? "없음"} → ${now ?? "없음"}). 같은 터미널과 에이전트라 계속 전송`,
   },
   transcriptHead: (mode: Mode, a: Side, b: Side, max: number, warnings: string[]) => `# 에이전트 핸드오프 ${mode}\n\n${T.meta("a", a)}\n${T.meta("b", b)}\n- 최대 라운드: ${max}\n${warnings.map((w) => `- ${w}\n`).join("")}`,
@@ -99,6 +104,11 @@ ${rules ? `\n${rules}\n` : ""}
 - 그다음 이 명령으로 보내고 턴을 끝내: ${push}
   상대 탭이 작업 중이면 기다렸다가 전달한 뒤 끝나.
 - 지금까지의 전체 기록: ${transcript}`,
+  endedMessage: (mode: Mode, round: number, from: Side, outcome: string, record: string, finalFile: string | null, result: string, transcript: string) => `[에이전트 핸드오프 - ${mode === "direct" ? "지시·실행" : "토론·합의"} - 종료] ${round}라운드: ${from.role}가 실행을 끝냈어(${outcome}). 요청이 아니라 종료 알림이야.
+- 종료 답변 원문(고치지 않음): ${record}
+- 결과: ${result}${finalFile ? `\n- 최종 문서: ${finalFile}` : ""}
+- 전체 기록: ${transcript}
+실행이 끝났으니 push로 답장하지 마. ${outcome === "needs_user" ? "임의로 작업을 이어 가지 말고 사용자에게 판단을 요청해 줘." : "결과를 확인해 사용자에게 보고하거나, 사용자가 요청한 다음 단계로 진행해 줘."}`,
   brief: (rules: string, suggest: string, push: string, marks: string[], first: string) => `${rules}
 
 [핸드오프 안내]
@@ -111,9 +121,13 @@ ${rules ? `\n${rules}\n` : ""}
     run: (mode: Mode, a: Side, b: Side, max: number) => `실행: ${mode}, A ${a.role} ${a.address}, B ${b.role} ${b.address}, 최대 라운드 ${max}`,
     ended: (outcome: string, at: string) => `상태: 끝남(${outcome}, ${at})`,
     next: (side: string, round: number, role: string) => `상태: ${side.toUpperCase()}(${role})의 ${round}라운드 전송 대기`,
-    inProgress: (lock: string, pid: string) => `전송 진행 중: ${lock}(pid ${pid})`,
-    interrupted: (lock: string) => `끊긴 전송: ${lock}(무엇보다 먼저 상대 탭을 확인하세요)`,
-    unknown: (record: string) => `전달 결과 불명: ${record}(hc read로 상대 탭을 확인하세요)`,
+    inProgress: (lock: string, pid: string) => `상태: 전송 진행 중: ${lock}(pid ${pid})`,
+    interrupted: (lock: string) => `상태: 끊긴 전송: ${lock}(무엇보다 먼저 상대 탭을 확인하세요)`,
+    unknown: (record: string) => `상태: 전달 결과 불명: ${record}(hc read로 상대 탭을 확인하세요)`,
+    noticeFailed: (tag: string) => `종료 알림: 전달 못 함(${tag}). 결과는 유효하니 상대 탭이 알림을 받지 못했다고 사용자에게 알리세요`,
+    noticeUnknown: (tag: string) => `종료 알림: 결과 불명(${tag}). 다시 보내지 않으니 hc read로 상대 탭을 확인하세요`,
+    noticeProgress: (tag: string, pid: string) => `종료 알림: 전달 중(${tag}, pid ${pid})`,
+    noticeInterrupted: (tag: string) => `종료 알림: 중간에 끊김(${tag}). 상대 탭을 확인하고 사용자에게 알리세요`,
     lastLog: "마지막 전송 기록:",
   },
 };
@@ -245,7 +259,7 @@ if (cmd === "init") {
   const run: Run = { skill: "agent-handoff", mode, maxRounds: Number(max), a: metaOf(ga, ra), b: metaOf(gb, rb), created: new Date().toISOString() };
   const warnings: string[] = [];
   if (run.a.cwd && run.b.cwd && run.a.cwd !== run.b.cwd) warnings.push(T.warnCwd(run.a.cwd, run.b.cwd));
-  if (run.a.workspace !== run.b.workspace) warnings.push(T.warnWorkspace(run.a.workspace ?? "none", run.b.workspace ?? "none"));
+  if (run.a.workspace !== run.b.workspace) warnings.push(T.warnWorkspace(run.a.workspace ?? T.none, run.b.workspace ?? T.none));
   mkdirSync(join(dir, "replies"), { recursive: true });
   const tree = await quiet(["git", "-C", dir, "rev-parse", "--is-inside-work-tree"]);
   if (tree.code === 0 && tree.out.trim() === "true" && (await quiet(["git", "-C", dir, "check-ignore", "-q", "--", dir])).code === 1) warnings.push(T.warnGit(dir));
@@ -285,23 +299,30 @@ const lockInfo = (lock: string) => {
 
 if (cmd === "status") {
   console.log(T.status.run(run.mode, run.a, run.b, run.maxRounds));
-  if (existsSync(resultPath)) {
-    const r = JSON.parse(readFileSync(resultPath, "utf8")) as { outcome: string; at: string };
-    console.log(T.status.ended(r.outcome, r.at));
-  } else {
-    const next = turn();
-    console.log(T.status.next(next.side, next.round, run[next.side].role));
-  }
   const log = existsSync(logPath) ? readFileSync(logPath, "utf8").split("\n").filter(Boolean) : [];
   const events = (tag: string) => log.map((l) => l.split(" ")).filter((w) => w[1] === tag).map((w) => w.slice(3).join(" "));
+  const ended = existsSync(resultPath) ? (JSON.parse(readFileSync(resultPath, "utf8")) as { outcome: string; at: string }) : null;
+  const notices: string[] = [];
+  let primary: string | null = null;
   for (const lock of readdirSync(dir).filter((n) => /^r\d+-[ab]\.lock$/.test(n)).sort()) {
     const tag = lock.replace(".lock", "");
     const seen = events(tag);
-    if (seen.some((e) => e.startsWith(T.tags.unknown))) console.log(T.status.unknown(join(dir, `${tag}.md`)));
-    if (seen.some((e) => [T.tags.sent, T.tags.unknown, T.tags.ended].some((k) => e.startsWith(k)))) continue;
+    const has = (k: string) => seen.some((e) => e.startsWith(k));
     const info = lockInfo(join(dir, lock));
-    console.log(info.pid && alive(info.pid) ? T.status.inProgress(join(dir, lock), String(info.pid)) : T.status.interrupted(join(dir, lock)));
+    const running = info.pid > 0 && alive(info.pid);
+    if (has(T.tags.ended)) {
+      if (has(T.tags.noticeSent)) continue;
+      notices.push(has(T.tags.noticeNotSent) ? T.status.noticeFailed(tag) : has(T.tags.noticeUnknown) ? T.status.noticeUnknown(tag)
+        : running ? T.status.noticeProgress(tag, String(info.pid)) : T.status.noticeInterrupted(tag));
+      continue;
+    }
+    if (has(T.tags.sent)) continue;
+    primary = has(T.tags.unknown) ? T.status.unknown(join(dir, `${tag}.md`))
+      : running ? T.status.inProgress(join(dir, lock), String(info.pid)) : T.status.interrupted(join(dir, lock));
   }
+  const next = turn();
+  console.log(ended ? T.status.ended(ended.outcome, ended.at) : primary ?? T.status.next(next.side, next.round, run[next.side].role));
+  for (const line of notices) console.log(line);
   if (log.length > 0) console.log([T.status.lastLog, ...log.slice(-5)].join("\n"));
   process.exit(0);
 }
@@ -346,18 +367,24 @@ writeFileSync(record, text, { flag: "wx" });
 const note = (event: string) => appendFileSync(logPath, `${new Date().toISOString()} ${tag} ${from.toUpperCase()}→${to.toUpperCase()} ${event}\n`);
 appendFileSync(transcript, `\n## ${tag} ${sender.role} → ${target.role}\n\n${text}\n`);
 
-if (terminal(run.mode, mark)) {
-  const outcome = mark === T.marks.user ? "needs_user" : run.mode === "direct" ? "done" : "agreed";
-  const finalFile = outcome === "needs_user" ? null : join(dir, "final.md");
+const endOutcome = terminal(run.mode, mark) ? (mark === T.marks.user ? "needs_user" : run.mode === "direct" ? "done" : "agreed") : null;
+const finalFile = endOutcome && endOutcome !== "needs_user" ? join(dir, "final.md") : null;
+if (endOutcome) {
+  note(T.log.ended(endOutcome));
   if (finalFile) writeFileSync(finalFile, accepted ?? text, { flag: "wx" });
-  writeFileSync(resultPath, JSON.stringify({ outcome, round, side: from, at: new Date().toISOString() }, null, 2) + "\n", { flag: "wx" });
-  note(T.log.ended(outcome));
-  appendFileSync(transcript, `\n${T.delivery(T.log.ended(outcome))}\n`);
-  console.log(T.endedRun(outcome, finalFile));
-  process.exit(0);
+  writeFileSync(resultPath, JSON.stringify({ outcome: endOutcome, round, side: from, at: new Date().toISOString() }, null, 2) + "\n", { flag: "wx" });
+  appendFileSync(transcript, `\n${T.delivery(T.log.ended(endOutcome))}\n`);
 }
 
+function logDelivery(event: string) {
+  note(event);
+  appendFileSync(transcript, `\n${T.delivery(event)}\n`);
+}
 function notSent(why: string): never {
+  if (endOutcome) {
+    logDelivery(T.log.noticeNotSent(why));
+    fail(T.noticeFailed(endOutcome, finalFile, why), 1);
+  }
   unlinkSync(record);
   unlinkSync(lock);
   note(T.log.notSent(why));
@@ -365,18 +392,16 @@ function notSent(why: string): never {
   fail(T.notSent(why), 1);
 }
 function unknown(why: string): never {
-  note(T.log.unknown(why));
-  appendFileSync(transcript, `\n${T.delivery(T.log.unknown(why))}\n`);
-  fail(T.unknown(why), 1);
+  logDelivery(endOutcome ? T.log.noticeUnknown(why) : T.log.unknown(why));
+  fail(endOutcome ? T.noticeUnknown(endOutcome, why) : T.unknown(why), 1);
 }
 
 let typing = false;
 const stop = () => {
   child?.kill();
-  if (typing) {
-    note(T.log.unknown(T.why.interrupted));
-    appendFileSync(transcript, `\n${T.delivery(T.log.unknown(T.why.interrupted))}\n`);
-  } else {
+  if (typing) logDelivery(endOutcome ? T.log.noticeUnknown(T.why.interrupted) : T.log.unknown(T.why.interrupted));
+  else if (endOutcome) logDelivery(T.log.noticeNotSent(T.why.interrupted));
+  else {
     unlinkSync(record);
     unlinkSync(lock);
     note(T.log.notSent(T.why.interrupted));
@@ -390,7 +415,9 @@ process.on("SIGTERM", stop);
 const nextRound = to === "b" ? round : round + 1;
 const suggest = join(dir, "replies", `r${pad(nextRound)}-${to}.md`);
 const firstToB = to === "b" && round === 1;
-const message = T.message(run.mode, round, sender, record, firstToB ? rulesFor(run, to) : "", marksFor(run.mode, to), suggest, pushCommand(to, suggest), transcript);
+const message = endOutcome
+  ? T.endedMessage(run.mode, round, sender, endOutcome, record, finalFile, resultPath, transcript)
+  : T.message(run.mode, round, sender, record, firstToB ? rulesFor(run, to) : "", marksFor(run.mode, to), suggest, pushCommand(to, suggest), transcript);
 const addr = target.address;
 
 async function waitWhileBusy(): Promise<void> {
@@ -401,7 +428,7 @@ async function waitWhileBusy(): Promise<void> {
     if (r.reason === "exit") notSent(T.why.exited(addr));
     if (r.status === "blocked") notSent(T.why.blocked(addr));
     if (r.status === "error") notSent(T.why.error(addr));
-    note(T.log.segment(r.status ?? "none"));
+    note(T.log.segment(r.status ?? T.none));
     if (r.ended && r.reason !== "timeout" && r.status !== "working") return;
   }
 }
@@ -413,7 +440,7 @@ for (;;) {
   if (got.code !== 0 || !got.json) notSent(T.why.hcFailed("get"));
   if (got.json.state !== "live") notSent(T.why.notLive(addr));
   if (!got.json.status?.app) notSent(T.why.shell(addr));
-  if (typeof target.createdMs === "number" && got.json.created_ms !== target.createdMs) notSent(T.why.replaced(addr, target.createdMs, String(got.json.created_ms ?? "none")));
+  if (typeof target.createdMs === "number" && got.json.created_ms !== target.createdMs) notSent(T.why.replaced(addr, target.createdMs, String(got.json.created_ms ?? T.none)));
   if (target.app && got.json.status.app !== target.app) notSent(T.why.agentChanged(addr, target.app, String(got.json.status.app)));
   const tabNow: string | null = got.json.labels?.["ovis.tab"] ?? null;
   if (target.tab !== undefined && tabNow !== target.tab && !tabWarned) {
@@ -441,8 +468,7 @@ for (;;) {
     continue;
   }
   if (sent.code !== 0 || !sent.json || typeof sent.json.status !== "string") unknown(T.why.sendFailed(sent.code));
-  note(T.log.sent(sent.json.status));
-  appendFileSync(transcript, `\n${T.delivery(T.log.sent(sent.json.status))}\n`);
-  console.log(T.sent(addr));
+  logDelivery(endOutcome ? T.log.noticeSent(sent.json.status) : T.log.sent(sent.json.status));
+  console.log(endOutcome ? T.endedRun(endOutcome, finalFile, addr) : T.sent(addr));
   process.exit(0);
 }

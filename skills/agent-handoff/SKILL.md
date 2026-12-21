@@ -91,17 +91,28 @@ allowed after the limit.
 
 ## Ending
 
-`[DONE]`, `[ACCEPT]` and `[NEEDS USER]` end the run without a send: `result.json` records the outcome (`done`,
-`agreed`, `needs_user`), and `final.md` holds the completion report or the accepted proposal. The side that ended it
-reports to the person. Every later push is refused.
+`[DONE]`, `[ACCEPT]` and `[NEEDS USER]` end the run. The push first fixes the result: the reply is kept in
+`rNN-<side>.md` and the transcript, `result.json` records the outcome (`done`, `agreed`, `needs_user`), and `final.md`
+holds the completion report or the accepted proposal. Only then does it send one end notice to the other tab, with the
+same checks as any send (state, `created_ms` and app, waiting while busy, `--if idle` or the `done` re-check). The notice
+names the mode, round, outcome, the closing reply, `result.json`, `final.md` (if any) and the transcript, and carries no
+push command: the other side does not reply with push. It reads the result and reports to the person or goes on with
+the next step; on `needs_user` it asks the person instead of continuing. Every later push is refused, so the notice is
+never sent twice.
+
+If the notice cannot be delivered (blocked, exited, another terminal or agent, an `hc` error), the result, `final.md`,
+the reply and the lock stay; `delivery.log` and the transcript record `end notice not sent`, the helper exits 1 and
+says so: tell the person that the other tab was not notified. An unclear result is logged as `end notice result
+unknown` and never resent. `status` shows the ended outcome together with the notice failure.
 
 ## Records
 
 `run.json` (mode, limit, and per tab: address, role, app, Ovis tab, workspace, cwd, created_ms), `transcript.md` (every reply in full and its delivery state), `delivery.log`
 (time, round and side, waits, races, sends and failures), `rNN-a.md` / `rNN-b.md` (the replies as pushed),
 `rNN-*.lock` (pid and time), `replies/` (suggested reply files), `brief-a.md`, `result.json`, `final.md`.
-`status` shows the next side and round, an ended run, a push in progress, an interrupted push and unknown deliveries,
-plus the last log lines.
+`status` shows, as its state line, a push in progress, an interrupted push or an unknown delivery before the next side
+and round; for an ended run it shows the outcome and any end notice that was not delivered, in progress or unknown;
+then the last log lines.
 
 ## Limits
 
@@ -115,4 +126,11 @@ plus the last log lines.
 - A side that does not push leaves the run waiting (a missed send): `status` shows whose turn it is; ask that tab.
 - A push killed hard (SIGKILL) leaves its lock: `status` shows it as interrupted. Check the other tab before anything
   else.
-- Use trusted tabs; keep run folders out of shared source control. Only a person should answer an approval dialog.
+- The end notice comes after the result is fixed, so a failed notice cannot undo the result: the run is over even if
+  the other tab never heard of it, and only the person can pass that on.
+- Runs created before tab metadata was recorded (or by an older helper) have no `created_ms` or app in `run.json`, so a
+  reused address or replaced agent is not detected for them.
+- Run folders must stay out of shared source control: keep them outside the repository, or at the recommended
+  `<workspace>/.handoff/<run-id>/` with `.handoff/` in `.gitignore`. `init` only warns when a run folder inside a
+  git work tree is not ignored; the helper never picks, ignores or cleans a path itself.
+- Use trusted tabs. Only a person should answer an approval dialog.

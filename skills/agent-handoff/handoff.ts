@@ -53,7 +53,10 @@ A and B are the addresses (or names) of two different running agent tabs; local 
   notSent: (why: string) => `Not delivered: ${why}. Nothing was typed into the other tab; push again once it is fixed.`,
   unknown: (why: string) => `Delivery result unknown: ${why}. It may or may not have arrived and is never resent automatically. Check the other tab with hc read.`,
   sent: (to: string) => `Delivered to ${to}. End your turn now.`,
-  endedRun: (outcome: string, file: string | null) => `The run ended: ${outcome}${file ? ` (${file})` : ""}. Nothing was sent; report to the person.`,
+  none: "none",
+  endedRun: (outcome: string, file: string | null, to: string) => `The run ended: ${outcome}${file ? ` (${file})` : ""}. The end notice was delivered to ${to}; end your turn and report to the person.`,
+  noticeFailed: (outcome: string, file: string | null, why: string) => `The run ended: ${outcome}${file ? ` (${file})` : ""}, and the result stays. The end notice to the other tab was not delivered: ${why}. Tell the person that the other tab was not notified.`,
+  noticeUnknown: (outcome: string, why: string) => `The run ended: ${outcome}, and the result stays. Whether the end notice arrived is unknown: ${why}. It is never resent; check the other tab with hc read and tell the person.`,
   why: {
     blocked: (t: string) => `${t} is waiting for a person's approval or answer`, error: (t: string) => `${t} reported an error`,
     notLive: (t: string) => `${t} is no longer running`, shell: (t: string) => `${t} has no agent (a plain shell)`,
@@ -63,7 +66,7 @@ A and B are the addresses (or names) of two different running agent tabs; local 
     interrupted: "the push was stopped (signal)",
     sendFailed: (code: number) => `hc send ended with exit ${code} or an unreadable answer`,
   },
-  tags: { sent: "sent", unknown: "result unknown", ended: "ended" },
+  tags: { sent: "sent", unknown: "result unknown", ended: "ended", noticeSent: "end notice sent", noticeNotSent: "end notice not sent", noticeUnknown: "end notice result unknown" },
   log: {
     waiting: "the other tab is working; waiting", segment: (s: string) => `wait segment ended (status: ${s})`,
     raceAfterWait: "race: the other tab was busy again right after the wait; waiting again",
@@ -71,6 +74,8 @@ A and B are the addresses (or names) of two different running agent tabs; local 
     sendIdle: "status idle: sending with --if idle", sendOther: (s: string) => `status ${s} re-checked just before the send: sending without a guard`,
     sent: (met: string) => `${T.tags.sent} (status the text met: ${met})`, unknown: (why: string) => `${T.tags.unknown}: ${why}`,
     notSent: (why: string) => `not sent: ${why}`, ended: (outcome: string) => `${T.tags.ended}: ${outcome}`,
+    noticeSent: (met: string) => `${T.tags.noticeSent} (status the text met: ${met})`,
+    noticeNotSent: (why: string) => `${T.tags.noticeNotSent}: ${why}`, noticeUnknown: (why: string) => `${T.tags.noticeUnknown}: ${why}`,
     tabRenamed: (was: string | null, now: string | null) => `warning: the Ovis tab name changed (${was ?? "none"} → ${now ?? "none"}); same terminal and agent, sending anyway`,
   },
   transcriptHead: (mode: Mode, a: Side, b: Side, max: number, warnings: string[]) => `# Agent Handoff ${mode}\n\n${T.meta("a", a)}\n${T.meta("b", b)}\n- Max rounds: ${max}\n${warnings.map((w) => `- ${w}\n`).join("")}`,
@@ -99,6 +104,11 @@ ${rules ? `\n${rules}\n` : ""}
 - Then send it and end your turn: ${push}
   It waits while the other tab is busy and exits once the text is delivered.
 - Full record so far: ${transcript}`,
+  endedMessage: (mode: Mode, round: number, from: Side, outcome: string, record: string, finalFile: string | null, result: string, transcript: string) => `[AGENT HANDOFF - ${mode === "direct" ? "DIRECT" : "DEBATE"} - ENDED] Round ${round}: ${from.role} ended the run (${outcome}). This is an end notice, not a request.
+- Closing reply (full original, not edited): ${record}
+- Result: ${result}${finalFile ? `\n- Final text: ${finalFile}` : ""}
+- Full record: ${transcript}
+Do not reply with push; the run is over. ${outcome === "needs_user" ? "Do not continue the work on your own: ask the person for the decision." : "Read the result and report it to the person, or go on with the next step they asked for."}`,
   brief: (rules: string, suggest: string, push: string, marks: string[], first: string) => `${rules}
 
 [HANDOFF NOTE]
@@ -111,9 +121,13 @@ ${rules ? `\n${rules}\n` : ""}
     run: (mode: Mode, a: Side, b: Side, max: number) => `run: ${mode}, A ${a.role} ${a.address}, B ${b.role} ${b.address}, max rounds ${max}`,
     ended: (outcome: string, at: string) => `state: ended (${outcome}, ${at})`,
     next: (side: string, round: number, role: string) => `state: waiting for ${side.toUpperCase()} (${role}) to push round ${round}`,
-    inProgress: (lock: string, pid: string) => `push in progress: ${lock} (pid ${pid})`,
-    interrupted: (lock: string) => `interrupted push: ${lock} (check the other tab before anything else)`,
-    unknown: (record: string) => `delivery unknown: ${record} (check the other tab with hc read)`,
+    inProgress: (lock: string, pid: string) => `state: push in progress: ${lock} (pid ${pid})`,
+    interrupted: (lock: string) => `state: interrupted push: ${lock} (check the other tab before anything else)`,
+    unknown: (record: string) => `state: delivery unknown: ${record} (check the other tab with hc read)`,
+    noticeFailed: (tag: string) => `end notice: not delivered (${tag}); the result stands, tell the person the other tab was not notified`,
+    noticeUnknown: (tag: string) => `end notice: result unknown (${tag}); never resent, check the other tab with hc read`,
+    noticeProgress: (tag: string, pid: string) => `end notice: being delivered (${tag}, pid ${pid})`,
+    noticeInterrupted: (tag: string) => `end notice: interrupted (${tag}); check the other tab and tell the person`,
     lastLog: "last delivery lines:",
   },
 };
@@ -245,7 +259,7 @@ if (cmd === "init") {
   const run: Run = { skill: "agent-handoff", mode, maxRounds: Number(max), a: metaOf(ga, ra), b: metaOf(gb, rb), created: new Date().toISOString() };
   const warnings: string[] = [];
   if (run.a.cwd && run.b.cwd && run.a.cwd !== run.b.cwd) warnings.push(T.warnCwd(run.a.cwd, run.b.cwd));
-  if (run.a.workspace !== run.b.workspace) warnings.push(T.warnWorkspace(run.a.workspace ?? "none", run.b.workspace ?? "none"));
+  if (run.a.workspace !== run.b.workspace) warnings.push(T.warnWorkspace(run.a.workspace ?? T.none, run.b.workspace ?? T.none));
   mkdirSync(join(dir, "replies"), { recursive: true });
   const tree = await quiet(["git", "-C", dir, "rev-parse", "--is-inside-work-tree"]);
   if (tree.code === 0 && tree.out.trim() === "true" && (await quiet(["git", "-C", dir, "check-ignore", "-q", "--", dir])).code === 1) warnings.push(T.warnGit(dir));
@@ -285,23 +299,30 @@ const lockInfo = (lock: string) => {
 
 if (cmd === "status") {
   console.log(T.status.run(run.mode, run.a, run.b, run.maxRounds));
-  if (existsSync(resultPath)) {
-    const r = JSON.parse(readFileSync(resultPath, "utf8")) as { outcome: string; at: string };
-    console.log(T.status.ended(r.outcome, r.at));
-  } else {
-    const next = turn();
-    console.log(T.status.next(next.side, next.round, run[next.side].role));
-  }
   const log = existsSync(logPath) ? readFileSync(logPath, "utf8").split("\n").filter(Boolean) : [];
   const events = (tag: string) => log.map((l) => l.split(" ")).filter((w) => w[1] === tag).map((w) => w.slice(3).join(" "));
+  const ended = existsSync(resultPath) ? (JSON.parse(readFileSync(resultPath, "utf8")) as { outcome: string; at: string }) : null;
+  const notices: string[] = [];
+  let primary: string | null = null;
   for (const lock of readdirSync(dir).filter((n) => /^r\d+-[ab]\.lock$/.test(n)).sort()) {
     const tag = lock.replace(".lock", "");
     const seen = events(tag);
-    if (seen.some((e) => e.startsWith(T.tags.unknown))) console.log(T.status.unknown(join(dir, `${tag}.md`)));
-    if (seen.some((e) => [T.tags.sent, T.tags.unknown, T.tags.ended].some((k) => e.startsWith(k)))) continue;
+    const has = (k: string) => seen.some((e) => e.startsWith(k));
     const info = lockInfo(join(dir, lock));
-    console.log(info.pid && alive(info.pid) ? T.status.inProgress(join(dir, lock), String(info.pid)) : T.status.interrupted(join(dir, lock)));
+    const running = info.pid > 0 && alive(info.pid);
+    if (has(T.tags.ended)) {
+      if (has(T.tags.noticeSent)) continue;
+      notices.push(has(T.tags.noticeNotSent) ? T.status.noticeFailed(tag) : has(T.tags.noticeUnknown) ? T.status.noticeUnknown(tag)
+        : running ? T.status.noticeProgress(tag, String(info.pid)) : T.status.noticeInterrupted(tag));
+      continue;
+    }
+    if (has(T.tags.sent)) continue;
+    primary = has(T.tags.unknown) ? T.status.unknown(join(dir, `${tag}.md`))
+      : running ? T.status.inProgress(join(dir, lock), String(info.pid)) : T.status.interrupted(join(dir, lock));
   }
+  const next = turn();
+  console.log(ended ? T.status.ended(ended.outcome, ended.at) : primary ?? T.status.next(next.side, next.round, run[next.side].role));
+  for (const line of notices) console.log(line);
   if (log.length > 0) console.log([T.status.lastLog, ...log.slice(-5)].join("\n"));
   process.exit(0);
 }
@@ -346,18 +367,24 @@ writeFileSync(record, text, { flag: "wx" });
 const note = (event: string) => appendFileSync(logPath, `${new Date().toISOString()} ${tag} ${from.toUpperCase()}→${to.toUpperCase()} ${event}\n`);
 appendFileSync(transcript, `\n## ${tag} ${sender.role} → ${target.role}\n\n${text}\n`);
 
-if (terminal(run.mode, mark)) {
-  const outcome = mark === T.marks.user ? "needs_user" : run.mode === "direct" ? "done" : "agreed";
-  const finalFile = outcome === "needs_user" ? null : join(dir, "final.md");
+const endOutcome = terminal(run.mode, mark) ? (mark === T.marks.user ? "needs_user" : run.mode === "direct" ? "done" : "agreed") : null;
+const finalFile = endOutcome && endOutcome !== "needs_user" ? join(dir, "final.md") : null;
+if (endOutcome) {
+  note(T.log.ended(endOutcome));
   if (finalFile) writeFileSync(finalFile, accepted ?? text, { flag: "wx" });
-  writeFileSync(resultPath, JSON.stringify({ outcome, round, side: from, at: new Date().toISOString() }, null, 2) + "\n", { flag: "wx" });
-  note(T.log.ended(outcome));
-  appendFileSync(transcript, `\n${T.delivery(T.log.ended(outcome))}\n`);
-  console.log(T.endedRun(outcome, finalFile));
-  process.exit(0);
+  writeFileSync(resultPath, JSON.stringify({ outcome: endOutcome, round, side: from, at: new Date().toISOString() }, null, 2) + "\n", { flag: "wx" });
+  appendFileSync(transcript, `\n${T.delivery(T.log.ended(endOutcome))}\n`);
 }
 
+function logDelivery(event: string) {
+  note(event);
+  appendFileSync(transcript, `\n${T.delivery(event)}\n`);
+}
 function notSent(why: string): never {
+  if (endOutcome) {
+    logDelivery(T.log.noticeNotSent(why));
+    fail(T.noticeFailed(endOutcome, finalFile, why), 1);
+  }
   unlinkSync(record);
   unlinkSync(lock);
   note(T.log.notSent(why));
@@ -365,18 +392,16 @@ function notSent(why: string): never {
   fail(T.notSent(why), 1);
 }
 function unknown(why: string): never {
-  note(T.log.unknown(why));
-  appendFileSync(transcript, `\n${T.delivery(T.log.unknown(why))}\n`);
-  fail(T.unknown(why), 1);
+  logDelivery(endOutcome ? T.log.noticeUnknown(why) : T.log.unknown(why));
+  fail(endOutcome ? T.noticeUnknown(endOutcome, why) : T.unknown(why), 1);
 }
 
 let typing = false;
 const stop = () => {
   child?.kill();
-  if (typing) {
-    note(T.log.unknown(T.why.interrupted));
-    appendFileSync(transcript, `\n${T.delivery(T.log.unknown(T.why.interrupted))}\n`);
-  } else {
+  if (typing) logDelivery(endOutcome ? T.log.noticeUnknown(T.why.interrupted) : T.log.unknown(T.why.interrupted));
+  else if (endOutcome) logDelivery(T.log.noticeNotSent(T.why.interrupted));
+  else {
     unlinkSync(record);
     unlinkSync(lock);
     note(T.log.notSent(T.why.interrupted));
@@ -390,7 +415,9 @@ process.on("SIGTERM", stop);
 const nextRound = to === "b" ? round : round + 1;
 const suggest = join(dir, "replies", `r${pad(nextRound)}-${to}.md`);
 const firstToB = to === "b" && round === 1;
-const message = T.message(run.mode, round, sender, record, firstToB ? rulesFor(run, to) : "", marksFor(run.mode, to), suggest, pushCommand(to, suggest), transcript);
+const message = endOutcome
+  ? T.endedMessage(run.mode, round, sender, endOutcome, record, finalFile, resultPath, transcript)
+  : T.message(run.mode, round, sender, record, firstToB ? rulesFor(run, to) : "", marksFor(run.mode, to), suggest, pushCommand(to, suggest), transcript);
 const addr = target.address;
 
 async function waitWhileBusy(): Promise<void> {
@@ -401,7 +428,7 @@ async function waitWhileBusy(): Promise<void> {
     if (r.reason === "exit") notSent(T.why.exited(addr));
     if (r.status === "blocked") notSent(T.why.blocked(addr));
     if (r.status === "error") notSent(T.why.error(addr));
-    note(T.log.segment(r.status ?? "none"));
+    note(T.log.segment(r.status ?? T.none));
     if (r.ended && r.reason !== "timeout" && r.status !== "working") return;
   }
 }
@@ -413,7 +440,7 @@ for (;;) {
   if (got.code !== 0 || !got.json) notSent(T.why.hcFailed("get"));
   if (got.json.state !== "live") notSent(T.why.notLive(addr));
   if (!got.json.status?.app) notSent(T.why.shell(addr));
-  if (typeof target.createdMs === "number" && got.json.created_ms !== target.createdMs) notSent(T.why.replaced(addr, target.createdMs, String(got.json.created_ms ?? "none")));
+  if (typeof target.createdMs === "number" && got.json.created_ms !== target.createdMs) notSent(T.why.replaced(addr, target.createdMs, String(got.json.created_ms ?? T.none)));
   if (target.app && got.json.status.app !== target.app) notSent(T.why.agentChanged(addr, target.app, String(got.json.status.app)));
   const tabNow: string | null = got.json.labels?.["ovis.tab"] ?? null;
   if (target.tab !== undefined && tabNow !== target.tab && !tabWarned) {
@@ -441,8 +468,7 @@ for (;;) {
     continue;
   }
   if (sent.code !== 0 || !sent.json || typeof sent.json.status !== "string") unknown(T.why.sendFailed(sent.code));
-  note(T.log.sent(sent.json.status));
-  appendFileSync(transcript, `\n${T.delivery(T.log.sent(sent.json.status))}\n`);
-  console.log(T.sent(addr));
+  logDelivery(endOutcome ? T.log.noticeSent(sent.json.status) : T.log.sent(sent.json.status));
+  console.log(endOutcome ? T.endedRun(endOutcome, finalFile, addr) : T.sent(addr));
   process.exit(0);
 }

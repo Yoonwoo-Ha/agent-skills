@@ -41,7 +41,7 @@ From the repository root, run `bun test tests/agent-pingpong`. The tests use a m
 
 ## Agent Handoff
 
-Agent Ping-Pong remains the default. Agent Handoff is an alternative for two tabs that are already open: each side saves its final reply and runs one `push` command, which waits while the other tab is busy, delivers the round and the reply's file path, and exits. It needs Bun and `hc` in both tabs and never creates a tab or uses a local mode. The Korean version is `agent-handoff-ko`.
+Agent Ping-Pong remains the default. Agent Handoff is an alternative for two tabs that are already open: each side saves its final reply and runs one `push` command, which waits while the other tab is busy, delivers the round and the reply's file path, and exits. A closing mark records the result and sends the other tab one end notice instead of a request. It needs Bun and `hc` in both tabs and never creates a tab or uses a local mode. The Korean version is `agent-handoff-ko`.
 
 ```sh
 npx skills@1.11.0 add Yoonwoo-Ha/agent-skills --skill agent-handoff -a codex -g

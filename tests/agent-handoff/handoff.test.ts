@@ -24,7 +24,7 @@ const patch = (root: string, address: string, change: Partial<Tab>) => {
   writeFileSync(join(root, "state.json"), JSON.stringify(state));
 };
 const lines = (path: string) => (existsSync(path) ? readFileSync(path, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
-const sent = (root: string) => lines(join(root, "sent.log")) as { to: string; text: string; if: string | null; met: string }[];
+const sent = (root: string) => lines(join(root, "sent.log")) as { to: string; text: string; if: string | null; met: string; files: Record<string, boolean> }[];
 const calls = (root: string) => lines(join(root, "calls.log")) as string[][];
 const reply = (root: string, name: string, text: string) => {
   const path = join(root, name);
@@ -36,11 +36,15 @@ for (const [locale, folder, M, L] of [
   ["en", "agent-handoff",
     { instruct: "[INSTRUCT]", done: "[DONE]", report: "[REPORT]", cont: "[CONTINUE]", final: "[FINAL]", accept: "[ACCEPT]", user: "[NEEDS USER]", heading: "## Final proposal" },
     { sendOther: "re-checked just before the send", raceAfterWait: "busy again right after the wait", raceAtSend: "status_mismatch", notSent: "not sent: ", unknown: "result unknown: ", waiting: "waiting", statusUnknown: "delivery unknown: ", ended: "state: ended (done",
-      warnCwd: "different folders", warnWs: "different Ovis workspaces", warnGit: "not ignored", renamed: "the Ovis tab name changed", replaced: "is a different terminal now", agentChanged: "changed (mock → other)", tabWord: "Ovis tab" }],
+      warnCwd: "different folders", warnWs: "different Ovis workspaces", warnGit: "not ignored", renamed: "the Ovis tab name changed", replaced: "is a different terminal now", agentChanged: "changed (mock → other)", tabWord: "Ovis tab",
+      endedMark: "- ENDED]", noReply: "Do not reply with push", askPerson: "ask the person for the decision", noticeSent: "end notice sent", noticeNotSent: "end notice not sent: ", noticeUnknown: "end notice result unknown: ",
+      statusNoticeFailed: "end notice: not delivered", statusNoticeUnknown: "end notice: result unknown", statusProgress: "state: push in progress: ", statusNext: "state: waiting for", endedEvent: "ended: done", statusNoticeInterrupted: "end notice: interrupted" }],
   ["ko", "agent-handoff-ko",
     { instruct: "[지시]", done: "[완료]", report: "[보고]", cont: "[계속]", final: "[최종안]", accept: "[수락]", user: "[사용자 판단 필요]", heading: "## 최종안" },
     { sendOther: "다시 확인함", raceAfterWait: "대기가 끝난 직후", raceAtSend: "status_mismatch", notSent: "발송 안 함: ", unknown: "결과 불명: ", waiting: "기다림", statusUnknown: "전달 결과 불명: ", ended: "상태: 끝남(done",
-      warnCwd: "작업 폴더가 다릅니다", warnWs: "Ovis 작업공간이 다릅니다", warnGit: "무시 대상이 아닙니다", renamed: "Ovis 탭 이름이 바뀜", replaced: "다른 터미널로 바뀜", agentChanged: "에이전트가 바뀜(mock → other)", tabWord: "Ovis 탭" }],
+      warnCwd: "작업 폴더가 다릅니다", warnWs: "Ovis 작업공간이 다릅니다", warnGit: "무시 대상이 아닙니다", renamed: "Ovis 탭 이름이 바뀜", replaced: "다른 터미널로 바뀜", agentChanged: "에이전트가 바뀜(mock → other)", tabWord: "Ovis 탭",
+      endedMark: "- 종료]", noReply: "push로 답장하지 마", askPerson: "사용자에게 판단을 요청해 줘", noticeSent: "종료 알림 발송 확인", noticeNotSent: "종료 알림 발송 안 함: ", noticeUnknown: "종료 알림 결과 불명: ",
+      statusNoticeFailed: "종료 알림: 전달 못 함", statusNoticeUnknown: "종료 알림: 결과 불명", statusProgress: "상태: 전송 진행 중: ", statusNext: "전송 대기", endedEvent: "종료: done", statusNoticeInterrupted: "종료 알림: 중간에 끊김" }],
 ] as const) {
   const script = resolve(import.meta.dir, `../../skills/${folder}/handoff.ts`);
   const run = async (root: string, args: string[], env: Record<string, string> = {}) => {
@@ -164,6 +168,114 @@ for (const [locale, folder, M, L] of [
     expect(log(dir)).not.toContain(L.renamed);
   });
 
+  const toEnd = async (root: string, dir: string, mark: "done" | "accept" | "user") => {
+    if (mark === "accept") {
+      await init(root, dir, "debate");
+      expect((await push(root, dir, "a", `proposal\n\n${M.heading}\nkeep\n${M.final}`)).code).toBe(0);
+      return push(root, dir, "b", M.accept);
+    }
+    await init(root, dir);
+    expect((await push(root, dir, "a", `go\n${M.instruct}`)).code).toBe(0);
+    if (mark === "user") return push(root, dir, "b", `stuck\n${M.user}`);
+    expect((await push(root, dir, "b", `report\n${M.report}`)).code).toBe(0);
+    return push(root, dir, "a", `all met\n${M.done}`);
+  };
+
+  for (const [mark, outcome, endTo] of [["done", "done", "t2"], ["accept", "agreed", "t1"], ["user", "needs_user", "t1"]] as const) {
+    test(`${locale}: ${outcome} records the result first, then sends one end notice without a push command, and closes the run`, async () => {
+      const { root, dir } = setup([{ address: "t1" }, { address: "t2" }]);
+      const before = (await toEnd(root, dir, mark)).code;
+      expect(before).toBe(0);
+      const notice = sent(root).at(-1)!;
+      expect([notice.to, sent(root).filter((m) => m.text.includes(L.endedMark)).length]).toEqual([endTo, 1]);
+      expect(notice.files["result.json"]).toBe(true);
+      expect(notice.files["final.md"]).toBe(outcome === "needs_user" ? undefined : true);
+      expect([notice.text.includes("push --dir"), notice.text.includes(L.noReply), notice.text.includes(outcome), notice.text.includes(join(dir, "transcript.md"))]).toEqual([false, true, true, true]);
+      expect(notice.text.includes(L.askPerson)).toBe(outcome === "needs_user");
+      expect(JSON.parse(readFileSync(join(dir, "result.json"), "utf8")).outcome).toBe(outcome);
+      expect(log(dir)).toContain(L.noticeSent);
+      const count = sent(root).length;
+      expect((await push(root, dir, mark === "accept" ? "a" : "b", `late\n${M.user}`)).code).toBe(65);
+      expect(sent(root).length).toBe(count);
+    });
+  }
+
+  for (const [name, change] of [["waits for a person", { status: "blocked" }], ["has exited", { state: "finished" }], ["runs another agent", { app: "other" }], ["is a new terminal", { createdMs: 999 }]] as const) {
+    test(`${locale}: when the other tab ${name}, the end notice is not sent but the result, final.md and the record stay`, async () => {
+      const { root, dir } = setup(tabs());
+      await init(root, dir);
+      expect((await push(root, dir, "a", `go\n${M.instruct}`)).code).toBe(0);
+      expect((await push(root, dir, "b", `report\n${M.report}`)).code).toBe(0);
+      patch(root, "t2", change);
+      const r = await push(root, dir, "a", `all met\n${M.done}`);
+      expect(r.code).toBe(1);
+      expect([existsSync(join(dir, "result.json")), existsSync(join(dir, "final.md")), existsSync(join(dir, "r02-a.md")), existsSync(join(dir, "r02-a.lock"))]).toEqual([true, true, true, true]);
+      expect(sent(root).length).toBe(2);
+      expect(log(dir)).toContain(L.noticeNotSent);
+      expect(readFileSync(join(dir, "transcript.md"), "utf8")).toContain(L.noticeNotSent);
+      const status = (await run(root, ["status", "--dir", dir])).out;
+      expect([status.includes(L.ended), status.includes(L.statusNoticeFailed)]).toEqual([true, true]);
+      expect((await push(root, dir, "a", `again\n${M.done}`)).code).toBe(65);
+      expect(sent(root).length).toBe(2);
+    });
+  }
+
+  test(`${locale}: an end notice with an unknown send result is never resent and status shows it`, async () => {
+    const { root, dir } = setup([{ address: "t1" }, { address: "t2" }]);
+    await init(root, dir);
+    expect((await push(root, dir, "a", `go\n${M.instruct}`)).code).toBe(0);
+    patch(root, "t1", { send: "error" });
+    const r = await push(root, dir, "b", `stuck\n${M.user}`);
+    expect([r.code, sends(root).length, existsSync(join(dir, "result.json"))]).toEqual([1, 2, true]);
+    expect(log(dir)).toContain(L.noticeUnknown);
+    expect((await push(root, dir, "b", `again\n${M.user}`)).code).toBe(65);
+    expect(sends(root).length).toBe(2);
+    const status = (await run(root, ["status", "--dir", dir])).out;
+    expect(status).toContain(L.statusNoticeUnknown);
+  });
+
+  test(`${locale}: the end event reaches delivery.log before result.json is written`, async () => {
+    const { root, dir } = setup([{ address: "t1" }, { address: "t2" }]);
+    await init(root, dir);
+    expect((await push(root, dir, "a", `go\n${M.instruct}`)).code).toBe(0);
+    expect((await push(root, dir, "b", `report\n${M.report}`)).code).toBe(0);
+    writeFileSync(join(dir, "final.md"), "left over");
+    expect((await push(root, dir, "a", `all met\n${M.done}`)).code).not.toBe(0);
+    expect([log(dir).includes(`r02-a A→B ${L.endedEvent}`), existsSync(join(dir, "result.json")), sent(root).length]).toEqual([true, false, 2]);
+  });
+
+  test(`${locale}: a push killed hard while sending the end notice shows as ended with an interrupted notice`, async () => {
+    const { root, dir } = setup([{ address: "t1" }, { address: "t2" }]);
+    await init(root, dir);
+    expect((await push(root, dir, "a", `go\n${M.instruct}`)).code).toBe(0);
+    expect((await push(root, dir, "b", `report\n${M.report}`)).code).toBe(0);
+    const deadPid = 2_147_483_646;
+    writeFileSync(join(dir, "r02-a.md"), `all met\n${M.done}\n`);
+    writeFileSync(join(dir, "r02-a.lock"), JSON.stringify({ pid: deadPid, at: new Date().toISOString() }));
+    writeFileSync(join(dir, "delivery.log"), readFileSync(join(dir, "delivery.log"), "utf8") + `${new Date().toISOString()} r02-a A→B ${L.endedEvent}\n`);
+    writeFileSync(join(dir, "final.md"), `all met\n${M.done}\n`);
+    writeFileSync(join(dir, "result.json"), JSON.stringify({ outcome: "done", round: 2, side: "a", at: new Date().toISOString() }));
+    const out = (await run(root, ["status", "--dir", dir])).out;
+    expect([out.includes(L.ended), out.includes(L.statusNoticeInterrupted + "(r02-a") || out.includes(L.statusNoticeInterrupted + " (r02-a")]).toEqual([true, true]);
+    expect(sent(root).length).toBe(2);
+  });
+
+  test(`${locale}: status puts an unfinished push before the next turn`, async () => {
+    const { root, dir } = setup([{ address: "t1" }, { address: "t2" }]);
+    await init(root, dir);
+    patch(root, "t2", { status: "working" });
+    const p = Bun.spawn(["bun", script, "push", "--dir", dir, "--from", "a", "--file", reply(root, "go.md", `go\n${M.instruct}`)], {
+      env: { ...process.env, PATH: `${BIN}:${process.env["PATH"]}`, MOCK_HC_DIR: root, HC_TERMINAL_ID: "" }, stdout: "ignore", stderr: "ignore",
+    });
+    cleanup.push(() => p.kill());
+    for (let i = 0; i < 250 && !log(dir).includes(L.waiting); i++) await Bun.sleep(20);
+    const busy = (await run(root, ["status", "--dir", dir])).out.split("\n")[1]!;
+    expect([busy.startsWith(L.statusProgress), busy.includes(L.statusNext)]).toEqual([true, false]);
+    p.kill("SIGTERM");
+    await p.exited;
+    expect((await run(root, ["status", "--dir", dir])).out.split("\n")[1]).toContain(L.statusNext);
+  });
+
   test(`${locale}: an idle tab gets the round and the file path through --if idle, once, without --wait; the record is the reply unchanged`, async () => {
     const { root, dir } = setup([{ address: "t1" }, { address: "t2" }]);
     await init(root, dir);
@@ -272,7 +384,7 @@ for (const [locale, folder, M, L] of [
     expect(sent(root).length).toBe(1);
   });
 
-  test(`${locale}: direct marks, turn order and the round limit are enforced; the Director's completion ends the run without a send`, async () => {
+  test(`${locale}: direct marks, turn order and the round limit are enforced; the Director's completion ends the run with one end notice`, async () => {
     const { root, dir } = setup([{ address: "t1" }, { address: "t2" }]);
     await init(root, dir, "direct", ["--max-rounds", "1"]);
     expect((await push(root, dir, "a", `all done\n${M.done}`)).code).toBe(65);
@@ -288,7 +400,7 @@ for (const [locale, folder, M, L] of [
     const report = `completion report\n${M.done}`;
     const end = await push(root, dir, "a", report);
     expect(end.code).toBe(0);
-    expect(sent(root).length).toBe(2);
+    expect(sent(root).map((m) => m.to)).toEqual(["t2", "t1", "t2"]);
     expect(JSON.parse(readFileSync(join(dir, "result.json"), "utf8")).outcome).toBe("done");
     expect(readFileSync(join(dir, "final.md"), "utf8")).toBe(report);
     expect((await push(root, dir, "b", `late\n${M.report}`)).code).toBe(65);
@@ -306,18 +418,18 @@ for (const [locale, folder, M, L] of [
     expect((await push(root, dir, "b", proposal)).code).toBe(0);
     expect((await push(root, dir, "a", `fine\n${M.accept}`)).code).toBe(65);
     expect((await push(root, dir, "a", M.accept)).code).toBe(0);
-    expect(sent(root).map((m) => m.to)).toEqual(["t2", "t1"]);
+    expect(sent(root).map((m) => m.to)).toEqual(["t2", "t1", "t2"]);
     expect(JSON.parse(readFileSync(join(dir, "result.json"), "utf8")).outcome).toBe("agreed");
     expect(readFileSync(join(dir, "final.md"), "utf8")).toBe(proposal);
   });
 
-  test(`${locale}: asking for the person's decision ends the run without a send, and a push to this terminal itself is refused`, async () => {
+  test(`${locale}: asking for the person's decision ends the run with one end notice, and a push to this terminal itself is refused`, async () => {
     const { root, dir } = setup([{ address: "t1" }, { address: "t2" }]);
     await init(root, dir);
     expect((await push(root, dir, "a", `go\n${M.instruct}`, { HC_TERMINAL_ID: "t2" })).code).toBe(65);
     expect((await push(root, dir, "a", `go\n${M.instruct}`)).code).toBe(0);
     expect((await push(root, dir, "b", `blocked on a choice\n${M.user}`)).code).toBe(0);
-    expect([sent(root).length, existsSync(join(dir, "final.md"))]).toEqual([1, false]);
+    expect([sent(root).map((m) => m.to), existsSync(join(dir, "final.md"))]).toEqual([["t2", "t1"], false]);
     expect(JSON.parse(readFileSync(join(dir, "result.json"), "utf8")).outcome).toBe("needs_user");
   });
 }
