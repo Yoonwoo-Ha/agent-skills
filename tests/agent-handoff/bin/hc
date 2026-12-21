@@ -1,11 +1,14 @@
 #!/usr/bin/env bun
-// Mock of the hc CLI for handoff tests. Tabs live in $MOCK_HC_DIR/state.json. Every call is appended to calls.log and
+// Mock of the hc CLI for handoff and council tests. Tabs live in $MOCK_HC_DIR/state.json. Every call is appended to calls.log and
 // every send that types to sent.log; nothing touches a real terminal. Scripted changes: `gets` and `waits` set the
 // status on each later get / wait call, in order; `raceTo` switches the status just before a send; `send` makes the
 // send fail after typing ("error") or answer with garbage ("garbage"). `createdMs`, `tab`, `workspace` and `cwd` appear in
 // get as created_ms, labels["ovis.tab"], labels["ovis.workspace"] and cwd; `ls` lists every tab like the real hc.
-// sent.log also notes, for each final.md / result.json path in the text, whether that file existed when it was typed.
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+// `mock-set ADDRESS JSON` is not a real hc command: tests use it to change a tab while other commands run. Each call holds
+// an exclusive flock on state.lock from its read to its exit, so concurrent calls never lose each other's changes, and a
+// killed call releases it. sent.log also notes, for each final.md / result.json path in the text, whether that file existed when it was typed.
+import { dlopen } from "bun:ffi";
+import { appendFileSync, existsSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
 interface Tab {
@@ -15,7 +18,11 @@ interface Tab {
 }
 const dir = process.env["MOCK_HC_DIR"]!;
 const path = join(dir, "state.json");
-const state = JSON.parse(readFileSync(path, "utf8")) as { tabs: Tab[] };
+const LOCK_EX = 2;
+const libc = dlopen("libc.so.6", { flock: { args: ["i32", "i32"], returns: "i32" } });
+if (libc.symbols.flock(openSync(join(dir, "state.lock"), "a"), LOCK_EX) !== 0) throw new Error("mock hc: flock failed");
+const before = readFileSync(path, "utf8");
+const state = JSON.parse(before) as { tabs: Tab[] };
 const [cmd, ...rest] = process.argv.slice(2);
 appendFileSync(join(dir, "calls.log"), JSON.stringify([cmd, ...rest]) + "\n");
 if (cmd === "ls") {
@@ -23,16 +30,23 @@ if (cmd === "ls") {
   process.exit(0);
 }
 const dash = rest.indexOf("--");
-const pos = dash >= 0 ? rest.slice(dash + 1) : [];
+const pos = cmd === "mock-set" ? rest : dash >= 0 ? rest.slice(dash + 1) : [];
 const tab = state.tabs.find((t) => t.address === pos[0] || t.name === pos[0]);
 const answer = (value: unknown, code = 0) => {
-  writeFileSync(path, JSON.stringify(state));
+  if (JSON.stringify(state) !== before) {
+    writeFileSync(`${path}.${process.pid}`, JSON.stringify(state));
+    renameSync(`${path}.${process.pid}`, path);
+  }
   console.log(typeof value === "string" ? value : JSON.stringify(value));
   process.exit(code);
 };
 if (!tab) answer({ error: { kind: "not_found", message: `no terminal "${pos[0]}"` } }, 1);
 const t = tab!;
 switch (cmd) {
+  case "mock-set":
+    Object.assign(t, JSON.parse(pos[1]!));
+    answer({});
+    break;
   case "get":
     if (t.gets?.length) t.status = t.gets.shift()!;
     answer({

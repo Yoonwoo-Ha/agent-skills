@@ -8,6 +8,7 @@ A collection of skills for coding agents. Each directory under `skills/` contain
 | --- | --- | --- |
 | [Agent Ping-Pong](skills/agent-pingpong/SKILL.md) | Two agents exchange proposals until they agree, or a director reviews an executor's work until it meets the goal. | Ovis on Linux |
 | [Agent Handoff](skills/agent-handoff/SKILL.md) | Two existing agent tabs hand complete replies to each other directly, with no long-running relay. | Ovis on Linux |
+| [Agent Council](skills/agent-council-ko/SKILL.md) (Korean only) | Three to five existing agent tabs give independent opinions, anonymous critiques and final positions, and a separate chair tab writes the synthesis (4 to 6 open tabs in total). `submit`, `advance` and `resend` print the calling tab's own next step; `submit` identifies the tab by `--from`, the other two by `HC_TERMINAL_ID`. `init` and `submit` can take long while a tab is busy; if interrupted, continue with `resend`. | Ovis on Linux |
 
 ## Agent Ping-Pong
 

@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | [에이전트 핑퐁](skills/agent-pingpong-ko/SKILL.md) | 두 에이전트가 합의할 때까지 토론하거나, 한쪽이 작업하고 다른 쪽이 결과를 검토합니다. | Linux의 Ovis |
 | [에이전트 핸드오프](skills/agent-handoff-ko/SKILL.md) | 이미 열린 두 에이전트 탭이 장기 중계 없이 답변 전문을 서로 직접 넘깁니다. | Linux의 Ovis |
+| [에이전트 카운슬](skills/agent-council-ko/SKILL.md) | 이미 열린 에이전트 탭 3~5개가 독립 의견, 익명 비평, 최종 입장을 내고 의장 탭이 종합합니다. | Linux의 Ovis |
 
 ## 에이전트 핑퐁
 
@@ -48,6 +49,18 @@ npx skills@1.11.0 add Yoonwoo-Ha/agent-skills --skill agent-handoff-ko -a codex 
 ```
 
 수동으로 설치할 때는 [스킬 폴더](skills/agent-handoff-ko)(`SKILL.md`, `handoff.ts`)를 실행을 시작하는 에이전트의 `~/.agents/skills/agent-handoff-ko/`에 복사하세요. 매 메시지에 push 명령 전체 경로가 들어가므로 두 탭 모두 그 경로를 실행할 수 있어야 합니다. 실행마다 새 폴더(예: `<작업 폴더>/.handoff/<run-id>/`)를 쓰고 `.handoff/`는 버전 관리에서 제외하세요. 탭은 주소, hc 이름, Ovis 탭 이름으로 지정할 수 있으며, 없거나 여러 개인 이름은 거부합니다. 테스트: `bun test tests/agent-handoff`(모의 `hc`, 실제 탭 불필요).
+
+## 에이전트 카운슬
+
+세 개 이상의 탭에 같은 질문을 검토시킬 때 씁니다. 참가자는 서로의 답을 모르는 채 먼저 의견을 내고, 익명으로 비평한 뒤 최종 입장을 냅니다. 의장 탭은 합의점과 남은 이견, 권고안을 정리하며 결정은 사용자가 합니다. 참가자 3~5명과 의장까지 이미 열린 탭이 모두 4~6개 필요하고, 새 탭을 만들지 않습니다. 모든 탭에 Bun과 `hc`가 있어야 합니다. 현재 한국어판만 있습니다.
+
+`submit`, `advance`, `resend`를 실행한 탭은 자기가 할 일을 메시지 대신 명령 출력으로 받습니다. 이때 자기 탭을 `submit`은 `--from`으로, `advance`와 `resend`는 `HC_TERMINAL_ID`로 알아봅니다. `init`과 `submit`은 바쁜 탭을 기다리느라 오래 걸릴 수 있으며, 중단되면 `resend`로 이어 갑니다.
+
+```sh
+npx skills@1.11.0 add Yoonwoo-Ha/agent-skills --skill agent-council-ko -a codex -g
+```
+
+수동으로 설치할 때는 [스킬 폴더](skills/agent-council-ko)(`SKILL.md`, `council.ts`)를 의장 탭의 에이전트가 쓰는 `~/.agents/skills/agent-council-ko/`에 복사하세요. 메시지에 명령 전체 경로가 들어가므로 모든 탭이 그 경로를 실행할 수 있어야 합니다. 실행 폴더에는 답변 전문이 남으니 저장소 밖에 두세요. 테스트: `bun test tests/agent-council`(모의 `hc`, 실제 탭 불필요).
 
 ## 라이선스
 
