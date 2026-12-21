@@ -7,6 +7,7 @@
 | 스킬 | 주요 기능 | 지원 환경 |
 | --- | --- | --- |
 | [에이전트 핑퐁](skills/agent-pingpong-ko/SKILL.md) | 두 에이전트가 합의할 때까지 토론하거나, 한쪽이 작업하고 다른 쪽이 결과를 검토합니다. | Linux의 Ovis |
+| [에이전트 핸드오프](skills/agent-handoff-ko/SKILL.md) | 이미 열린 두 에이전트 탭이 장기 중계 없이 답변 전문을 서로 직접 넘깁니다. | Linux의 Ovis |
 
 ## 에이전트 핑퐁
 
@@ -37,6 +38,16 @@ npx skills@1.11.0 add Yoonwoo-Ha/agent-skills --skill agent-pingpong-ko -a codex
 ### 테스트
 
 저장소 루트에서 `bun test tests/agent-pingpong`을 실행하세요. 테스트는 모의 `hc`와 임시 폴더를 사용하며 실제 탭이 필요하지 않습니다. `bash tests/agent-pingpong/live/live-hc-check.sh`는 격리된 코어와 가짜 에이전트로 실제 `hc`에서 전달과 백그라운드 실행을 다시 확인합니다.
+
+## 에이전트 핸드오프
+
+기본은 계속 에이전트 핑퐁입니다. 에이전트 핸드오프는 이미 열린 두 탭을 위한 대안으로, 각 쪽이 최종 답변을 저장하고 `push` 명령 하나를 실행하면 상대 탭이 작업 중일 때 기다렸다가 라운드와 답변 파일 경로를 전달하고 끝납니다. 두 탭 모두 Bun과 `hc`가 필요하며, 새 탭을 만들거나 local 방식을 쓰지 않습니다. 영어판은 `agent-handoff`입니다.
+
+```sh
+npx skills@1.11.0 add Yoonwoo-Ha/agent-skills --skill agent-handoff-ko -a codex -g
+```
+
+수동으로 설치할 때는 [스킬 폴더](skills/agent-handoff-ko)(`SKILL.md`, `handoff.ts`)를 실행을 시작하는 에이전트의 `~/.agents/skills/agent-handoff-ko/`에 복사하세요. 매 메시지에 push 명령 전체 경로가 들어가므로 두 탭 모두 그 경로를 실행할 수 있어야 합니다. 실행마다 새 폴더(예: `<작업 폴더>/.handoff/<run-id>/`)를 쓰고 `.handoff/`는 버전 관리에서 제외하세요. 탭은 주소, hc 이름, Ovis 탭 이름으로 지정할 수 있으며, 없거나 여러 개인 이름은 거부합니다. 테스트: `bun test tests/agent-handoff`(모의 `hc`, 실제 탭 불필요).
 
 ## 라이선스
 

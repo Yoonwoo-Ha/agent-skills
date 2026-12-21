@@ -1,0 +1,68 @@
+#!/usr/bin/env bun
+// Mock of the hc CLI for handoff tests. Tabs live in $MOCK_HC_DIR/state.json. Every call is appended to calls.log and
+// every send that types to sent.log; nothing touches a real terminal. Scripted changes: `gets` and `waits` set the
+// status on each later get / wait call, in order; `raceTo` switches the status just before a send; `send` makes the
+// send fail after typing ("error") or answer with garbage ("garbage"). `createdMs`, `tab`, `workspace` and `cwd` appear in
+// get as created_ms, labels["ovis.tab"], labels["ovis.workspace"] and cwd; `ls` lists every tab like the real hc.
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+interface Tab {
+  address: string; name?: string; app?: string | null; status: string; state?: string;
+  gets?: string[]; waits?: string[]; raceTo?: string; send?: "error" | "garbage";
+  createdMs?: number; tab?: string; workspace?: string; cwd?: string;
+}
+const dir = process.env["MOCK_HC_DIR"]!;
+const path = join(dir, "state.json");
+const state = JSON.parse(readFileSync(path, "utf8")) as { tabs: Tab[] };
+const [cmd, ...rest] = process.argv.slice(2);
+appendFileSync(join(dir, "calls.log"), JSON.stringify([cmd, ...rest]) + "\n");
+if (cmd === "ls") {
+  console.log(JSON.stringify({ hidden_finished: 0, terminals: state.tabs.map((t) => ({ address: t.address, agent: t.app === null ? null : (t.app ?? "mock"), cwd: t.cwd ?? null, state: t.state ?? "live", status: t.status, turn: 1 })) }));
+  process.exit(0);
+}
+const dash = rest.indexOf("--");
+const pos = dash >= 0 ? rest.slice(dash + 1) : [];
+const tab = state.tabs.find((t) => t.address === pos[0] || t.name === pos[0]);
+const answer = (value: unknown, code = 0) => {
+  writeFileSync(path, JSON.stringify(state));
+  console.log(typeof value === "string" ? value : JSON.stringify(value));
+  process.exit(code);
+};
+if (!tab) answer({ error: { kind: "not_found", message: `no terminal "${pos[0]}"` } }, 1);
+const t = tab!;
+switch (cmd) {
+  case "get":
+    if (t.gets?.length) t.status = t.gets.shift()!;
+    answer({
+      address: t.address, name: t.name ?? null, state: t.state ?? "live", status: t.app === null ? null : { app: t.app ?? "mock", state: t.status },
+      ...(t.createdMs === undefined ? {} : { created_ms: t.createdMs }), ...(t.cwd === undefined ? {} : { cwd: t.cwd }),
+      labels: { ...(t.tab === undefined ? {} : { "ovis.tab": t.tab }), ...(t.workspace === undefined ? {} : { "ovis.workspace": t.workspace }) },
+    });
+    break;
+  case "wait":
+    if (t.state === "finished") answer({ ended: true, reason: "exit", status: null, terminal: t.address });
+    if (t.waits?.length) t.status = t.waits.shift()!;
+    answer(t.status === "working"
+      ? { ended: false, reason: "timeout", status: "working", terminal: t.address }
+      : { ended: true, reason: "status", status: t.status, terminal: t.address });
+    break;
+  case "send": {
+    const at = rest.indexOf("--if");
+    const guard = at >= 0 && at < dash ? rest[at + 1] : undefined;
+    if (t.raceTo) {
+      t.status = t.raceTo;
+      delete t.raceTo;
+    }
+    if (guard !== undefined && t.status !== guard) {
+      answer({ error: { hint: "nothing was typed", kind: "status_mismatch", message: `${t.address} is ${t.status}, not ${guard}` } }, 10);
+    }
+    appendFileSync(join(dir, "sent.log"), JSON.stringify({ to: t.address, text: pos[1] ?? "", if: guard ?? null, met: t.status }) + "\n");
+    if (t.send === "error") answer({ error: { kind: "io", message: "mock send failed" } }, 1);
+    if (t.send === "garbage") answer("???");
+    answer({ started: t.status === "working", status: t.status, turn: 1 });
+    break;
+  }
+  default:
+    answer({ error: { kind: "unsupported", message: `mock hc: ${cmd}` } }, 1);
+}
