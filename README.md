@@ -1,68 +1,137 @@
 # Agent Skills
 
-[한국어](README.ko.md) · [Agent Ping-Pong guide](docs/agent-pingpong.md)
+[한국어](README.ko.md)
 
-A collection of skills for coding agents. Each directory under `skills/` contains one installable skill.
+Unofficial [Ovis](https://ovis.sh) community skills that let agent tabs you already have open work with each other. Each directory under `skills/` is one installable skill.
 
-| Skill | What it does | Supported environment |
+| Skill | Tabs | Use it to |
 | --- | --- | --- |
-| [Agent Ping-Pong](skills/agent-pingpong/SKILL.md) | Two agents exchange proposals until they agree, or a director reviews an executor's work until it meets the goal. | Ovis on Linux |
-| [Agent Handoff](skills/agent-handoff/SKILL.md) | Two existing agent tabs hand complete replies to each other directly, with no long-running relay. | Ovis on Linux |
-| [Agent Council](skills/agent-council/SKILL.md) | Three to five existing agent tabs give independent opinions, anonymous critiques and final positions, and a chair tab writes the synthesis. | Ovis on Linux |
+| [Agent Handoff](#agent-handoff) | 2 | have one tab direct and review another's work, or have two tabs debate until they agree |
+| [Agent Council](#agent-council) | 4 to 6 | have three to five tabs review one question independently, with a chair tab that sums it up |
+| [Agent Ping-Pong](#agent-ping-pong) | 2 | run the earlier, relay-based version of Agent Handoff |
+
+Every skill has an English and a Korean version (`-ko`). The Korean versions are described in [README.ko.md](README.ko.md).
+
+## Requirements
+
+- Ovis on Linux, with [Bun](https://bun.sh/) and the herdr-core CLI (`hc`) on PATH in every tab that takes part.
+- One shared filesystem that all tabs can read and write. Agent Council and Agent Ping-Pong also need it to support hard links.
+- Agent tabs that are already open. You name them by address, hc name or Ovis tab name; an unknown or ambiguous name is refused instead of guessed.
+
+## Install
+
+With Node.js and Git available, this installs Agent Handoff and Agent Council for every project in Codex. Back up any copy you have changed first.
+
+```sh
+npx skills@1.11.0 add Yoonwoo-Ha/agent-skills --skill agent-handoff --skill agent-council -a codex -g
+```
+
+To install by hand, copy the whole skill directory to `~/.agents/skills/<skill name>/`. Install it for the agent that starts the run. The other tabs get their instructions, including the full command path, in the messages they receive, so they must be able to run that path.
+
+## Agent Handoff
+
+Two tabs pass complete replies to each other directly. Each side saves its final reply to a file and runs one `push` command. The command waits while the other tab is busy, delivers the file path, and exits. Nothing keeps running in the background, and replies are never shortened or edited.
+
+```mermaid
+sequenceDiagram
+    participant A as Review tab
+    participant B as Work tab
+    A->>B: instructions with completion criteria
+    B->>A: report with evidence
+    A->>B: feedback, if something is missing
+    B->>A: new report
+    A->>B: end notice with the result
+```
+
+### Modes
+
+| Mode | How it goes | How it ends |
+| --- | --- | --- |
+| `direct` | One tab writes instructions and reviews the actual results; the other does the work and reports. | The directing tab judges that all criteria are met. |
+| `debate` | Two equal tabs critique each other's proposals and change position when a better idea comes. | One tab accepts the other's final proposal unchanged. |
+
+In both modes, either tab can stop and ask you when only you can decide. The default limit is 6 rounds (`--max-rounds`).
+
+### Try it
+
+Ask the tab that should direct or speak first:
+
+> Use Agent Handoff: you direct and review, and the Work tab does the work. Have it fix the broken internal links in this project's README and nothing else, then check the result yourself.
+
+> Use Agent Handoff to debate with the Review tab whether "tests pass" is enough for our release checklist. Agree on one proposal and do not change any files.
+
+### Good to know
+
+- **A busy tab is not interrupted.** The sender waits until the other tab's turn ends. If the other tab waits for an approval, has exited or now runs another agent, nothing is typed and the sender is told why.
+- **Nothing is sent twice by guesswork.** If it is unclear whether a message arrived, the run stops there and asks for a look at the tab.
+- **Records:** `transcript.md` holds every reply, and `final.md` the accepted proposal or the completion report. Use a new folder for each run, such as `<workspace>/.handoff/<run-id>/`, and keep `.handoff/` out of version control.
+- **Limit:** the helper cannot tell whether a report is true. That is the reviewing tab's job.
+
+Full instructions: [SKILL.md](skills/agent-handoff/SKILL.md)
+
+## Agent Council
+
+Three to five member tabs answer the same question, and a separate chair tab sums up the result. Members write their first opinion before they see anyone else's, so the first answer does not pull the others along. Using different models as members works best.
+
+```mermaid
+flowchart LR
+    Q[Brief] --> S1[Independent opinions]
+    S1 --> S2[Anonymous critique]
+    S2 --> S3[Final positions]
+    S3 --> S4[Chair's synthesis]
+    S4 --> P[You decide]
+```
+
+| Stage | What happens |
+| --- | --- |
+| 1. Independent opinions | Every member gets the same brief and answers alone. |
+| 2. Anonymous critique | Members read each other's answers as `A`, `B`, `C` and write the strongest objection, wrong facts and what everyone missed. |
+| 3. Final positions | Members read the critiques and say what they keep, what they change and why. |
+| 4. Chair's synthesis | The chair writes what is agreed, what is still open, and a recommendation with reasons. |
+
+A stage opens when every member has answered. The last member to answer sends the next stage to everyone, so no relay keeps running here either.
+
+The chair runs the council but does not decide: it keeps its own opinion out of the brief, checks important claims itself and says so when its recommendation differs from the majority. The decision is yours.
+
+### Try it
+
+Ask the tab that should be the chair:
+
+> Use Agent Council to have the Plan, Review and Research tabs debate whether we should split this service, and chair it yourself.
+
+### Good to know
+
+- **Members stay read-only** during the council, so several tabs never edit the same code at once. Hand the agreed changes to one tab afterwards, for example with Agent Handoff.
+- **If a member cannot answer**, the council waits. The chair is not notified, so ask it to check with `status`. It can then drop that member with `advance --without`; at least two must remain.
+- **If a delivery fails or a command is interrupted**, answers already submitted are kept, and `resend` continues from there.
+- **Records:** `final.md` holds the synthesis, and `result.json` shows who was `A`, `B` and `C`. The run folder keeps every answer in full, so keep it outside the repository.
+- **Limits:** anonymity is a rule, not a barrier, because all tabs share one filesystem. Agreement among members is not proof that something is true.
+
+Full instructions: [SKILL.md](skills/agent-council/SKILL.md)
 
 ## Agent Ping-Pong
 
-An unofficial Ovis community skill. Start with two agent tabs that share a writable filesystem. The relay uses [Bun](https://bun.sh/) and the herdr-core CLI (`hc`). Both must be on PATH. The filesystem must support hard links. The relay uses English prompts and control markers. For Korean, see [agent-pingpong-ko](README.ko.md).
-
-### Install
-
-Choose one language per installation. Earlier releases used the name `agent-pingpong` for Korean. To keep an existing Korean installation, leave it in place and skip the command below.
-
-For a user-wide Codex installation, run this command with Node.js and Git available. Back up any existing copy of the skill first.
+The earlier version that led to Agent Handoff. It has the same two modes, but a relay process runs in the background and passes the replies between the two tabs. It still works; for new work, start with Agent Handoff.
 
 ```sh
 npx skills@1.11.0 add Yoonwoo-Ha/agent-skills --skill agent-pingpong -a codex -g
 ```
 
-For a manual installation, copy the complete [skill directory](skills/agent-pingpong) to `~/.agents/skills/agent-pingpong/`. The skill needs `SKILL.md`, `pingpong.ts` and `pingpong-bg.sh`, which runs the relay in the background. Install it for the agent that starts the relay. The two tabs receive their instructions through `hc`.
+A manual copy needs `SKILL.md`, `pingpong.ts` and `pingpong-bg.sh`. Early releases used the name `agent-pingpong` for the Korean version, so installing it again replaces that copy with the English one.
 
-### Try it
+Examples, records and limits: [Agent Ping-Pong guide](docs/agent-pingpong.md)
 
-Open two agent tabs named **Plan** and **Review**. In any agent session with the skill, ask:
+## Tests
 
-> Use Agent Ping-Pong to have the Plan tab and the Review tab debate whether a release checklist with only “tests pass” is sufficient. Agree on one added check with a one-sentence rationale, without editing project files.
-
-The agent starts the relay in the background with `pingpong-bg.sh` between those two tabs, so you can keep talking with either tab meanwhile. It asks for a tab address instead of guessing when a tab is not named or the name is ambiguous, and it never creates a tab. The review tab can also start the relay from itself and stay one side, using its own address; if starting fails, the agent reports it instead of switching to `--a local`. On success `pingpong-bg.sh status` shows exit 0, and `final.md` holds one additional check and its rationale. Verify that the project files are unchanged.
-
-For execution, name the reviewing tab, the executing tab and the allowed work explicitly. The relay saves full replies in `pingpong-runs/`. Keep these records private. [See examples, diagrams and stopping rules](docs/agent-pingpong.md). Running the starting session itself as one side (`--a local`) is an advanced, manual mode: it stops when that session turns to another conversation. [See its limits](docs/agent-pingpong.md#advanced-the-starting-session-as-a-side).
-
-### Tests
-
-From the repository root, run `bun test tests/agent-pingpong`. The tests use a mock `hc` and temporary directories. They require no live agent tabs. `bash tests/agent-pingpong/live/live-hc-check.sh` repeats the delivery and background checks against a real `hc`, in an isolated core with stand-in agents.
-
-## Agent Handoff
-
-Agent Ping-Pong remains the default. Agent Handoff is an alternative for two tabs that are already open: each side saves its final reply and runs one `push` command, which waits while the other tab is busy, delivers the round and the reply's file path, and exits. A closing mark records the result and sends the other tab one end notice instead of a request. It needs Bun and `hc` in both tabs and never creates a tab or uses a local mode. The Korean version is `agent-handoff-ko`.
+Run these from the repository root. They use a mock `hc` and temporary folders, and need no live tabs.
 
 ```sh
-npx skills@1.11.0 add Yoonwoo-Ha/agent-skills --skill agent-handoff -a codex -g
+bun test tests/agent-handoff
+bun test tests/agent-council
+bun test tests/agent-pingpong
 ```
 
-For a manual installation, copy the [skill directory](skills/agent-handoff) (`SKILL.md` and `handoff.ts`) to `~/.agents/skills/agent-handoff/` for the agent that starts the run; every message tells the other tab the full push command, so both tabs must be able to run that path. Give each run a new folder, for example `<workspace>/.handoff/<run-id>/`, and keep `.handoff/` out of version control; tabs can be named by address, hc name or Ovis tab name, and an unknown or ambiguous name is refused. Tests: `bun test tests/agent-handoff` (mock `hc`, no live tabs).
-
-## Agent Council
-
-Use it to have three or more tabs review the same question. Members first answer without seeing each other's opinions, then critique the answers anonymously and state final positions. The chair tab sums up what is agreed, what is still open and a recommendation; the person decides. It needs 4 to 6 open tabs in total (3 to 5 members and the chair), with Bun and `hc` in every tab, on a shared filesystem that supports hard links. It never creates a tab. The Korean version is `agent-council-ko`.
-
-```sh
-npx skills@1.11.0 add Yoonwoo-Ha/agent-skills --skill agent-council -a codex -g
-```
-
-For a manual installation, copy the [skill directory](skills/agent-council) (`SKILL.md` and `council.ts`) to `~/.agents/skills/agent-council/` for the agent in the chair tab; every message holds the full command path, so all tabs must be able to run it. Then ask the chair tab:
-
-> Use Agent Council to have the Plan, Review and Research tabs debate whether we should split this service, and chair it yourself.
-
-A tab that runs `submit`, `advance` or `resend` gets its own next step as command output instead of a message. `submit` identifies the tab by `--from`, the other two by `HC_TERMINAL_ID`. `init` and `submit` can take long while a tab is busy; if interrupted, continue with `resend`. The run folder keeps every answer in full, so keep it outside the repository. Tests: `bun test tests/agent-council` (both languages, mock `hc`, no live tabs).
+`bash tests/agent-pingpong/live/live-hc-check.sh` repeats the Agent Ping-Pong delivery and background checks against a real `hc`, in an isolated core with stand-in agents.
 
 ## License
 
