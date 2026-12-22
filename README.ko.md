@@ -52,7 +52,7 @@ npx skills@1.11.0 add Yoonwoo-Ha/agent-skills --skill agent-handoff-ko -a codex 
 
 ## 에이전트 카운슬
 
-세 개 이상의 탭에 같은 질문을 검토시킬 때 씁니다. 참가자는 서로의 답을 모르는 채 먼저 의견을 내고, 익명으로 비평한 뒤 최종 입장을 냅니다. 의장 탭은 합의점과 남은 이견, 권고안을 정리하며 결정은 사용자가 합니다. 참가자 3~5명과 의장까지 이미 열린 탭이 모두 4~6개 필요하고, 새 탭을 만들지 않습니다. 모든 탭에 Bun과 `hc`가 있어야 합니다. 현재 한국어판만 있습니다.
+세 개 이상의 탭에 같은 질문을 검토시킬 때 씁니다. 참가자는 서로의 답을 모르는 채 먼저 의견을 내고, 익명으로 비평한 뒤 최종 입장을 냅니다. 의장 탭은 합의점과 남은 이견, 권고안을 정리하며 결정은 사용자가 합니다. 참가자 3~5명과 의장까지 이미 열린 탭이 모두 4~6개 필요하고, 새 탭을 만들지 않습니다. 모든 탭에 Bun과 `hc`가 있어야 하고, 하드 링크를 지원하는 같은 파일시스템을 써야 합니다. 영어판은 `agent-council`입니다.
 
 `submit`, `advance`, `resend`를 실행한 탭은 자기가 할 일을 메시지 대신 명령 출력으로 받습니다. 이때 자기 탭을 `submit`은 `--from`으로, `advance`와 `resend`는 `HC_TERMINAL_ID`로 알아봅니다. `init`과 `submit`은 바쁜 탭을 기다리느라 오래 걸릴 수 있으며, 중단되면 `resend`로 이어 갑니다.
 
@@ -60,7 +60,11 @@ npx skills@1.11.0 add Yoonwoo-Ha/agent-skills --skill agent-handoff-ko -a codex 
 npx skills@1.11.0 add Yoonwoo-Ha/agent-skills --skill agent-council-ko -a codex -g
 ```
 
-수동으로 설치할 때는 [스킬 폴더](skills/agent-council-ko)(`SKILL.md`, `council.ts`)를 의장 탭의 에이전트가 쓰는 `~/.agents/skills/agent-council-ko/`에 복사하세요. 메시지에 명령 전체 경로가 들어가므로 모든 탭이 그 경로를 실행할 수 있어야 합니다. 실행 폴더에는 답변 전문이 남으니 저장소 밖에 두세요. 테스트: `bun test tests/agent-council`(모의 `hc`, 실제 탭 불필요).
+수동으로 설치할 때는 [스킬 폴더](skills/agent-council-ko)(`SKILL.md`, `council.ts`)를 의장 탭의 에이전트가 쓰는 `~/.agents/skills/agent-council-ko/`에 복사하세요. 메시지에 명령 전체 경로가 들어가므로 모든 탭이 그 경로를 실행할 수 있어야 합니다. 그다음 의장을 맡을 탭에 이렇게 요청하세요.
+
+> 에이전트 카운슬로 ‘기획’, ‘검토’, ‘조사’ 탭이 이 서비스를 나눌지 토론하게 하고, 네가 의장을 맡아 줘.
+
+실행 폴더에는 답변 전문이 남으니 저장소 밖에 두세요. 테스트: `bun test tests/agent-council`(두 언어판 모두, 모의 `hc`, 실제 탭 불필요).
 
 ## 라이선스
 

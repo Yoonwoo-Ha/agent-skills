@@ -8,7 +8,7 @@ A collection of skills for coding agents. Each directory under `skills/` contain
 | --- | --- | --- |
 | [Agent Ping-Pong](skills/agent-pingpong/SKILL.md) | Two agents exchange proposals until they agree, or a director reviews an executor's work until it meets the goal. | Ovis on Linux |
 | [Agent Handoff](skills/agent-handoff/SKILL.md) | Two existing agent tabs hand complete replies to each other directly, with no long-running relay. | Ovis on Linux |
-| [Agent Council](skills/agent-council-ko/SKILL.md) (Korean only) | Three to five existing agent tabs give independent opinions, anonymous critiques and final positions, and a separate chair tab writes the synthesis (4 to 6 open tabs in total). `submit`, `advance` and `resend` print the calling tab's own next step; `submit` identifies the tab by `--from`, the other two by `HC_TERMINAL_ID`. `init` and `submit` can take long while a tab is busy; if interrupted, continue with `resend`. | Ovis on Linux |
+| [Agent Council](skills/agent-council/SKILL.md) | Three to five existing agent tabs give independent opinions, anonymous critiques and final positions, and a chair tab writes the synthesis. | Ovis on Linux |
 
 ## Agent Ping-Pong
 
@@ -49,6 +49,20 @@ npx skills@1.11.0 add Yoonwoo-Ha/agent-skills --skill agent-handoff -a codex -g
 ```
 
 For a manual installation, copy the [skill directory](skills/agent-handoff) (`SKILL.md` and `handoff.ts`) to `~/.agents/skills/agent-handoff/` for the agent that starts the run; every message tells the other tab the full push command, so both tabs must be able to run that path. Give each run a new folder, for example `<workspace>/.handoff/<run-id>/`, and keep `.handoff/` out of version control; tabs can be named by address, hc name or Ovis tab name, and an unknown or ambiguous name is refused. Tests: `bun test tests/agent-handoff` (mock `hc`, no live tabs).
+
+## Agent Council
+
+Use it to have three or more tabs review the same question. Members first answer without seeing each other's opinions, then critique the answers anonymously and state final positions. The chair tab sums up what is agreed, what is still open and a recommendation; the person decides. It needs 4 to 6 open tabs in total (3 to 5 members and the chair), with Bun and `hc` in every tab, on a shared filesystem that supports hard links. It never creates a tab. The Korean version is `agent-council-ko`.
+
+```sh
+npx skills@1.11.0 add Yoonwoo-Ha/agent-skills --skill agent-council -a codex -g
+```
+
+For a manual installation, copy the [skill directory](skills/agent-council) (`SKILL.md` and `council.ts`) to `~/.agents/skills/agent-council/` for the agent in the chair tab; every message holds the full command path, so all tabs must be able to run it. Then ask the chair tab:
+
+> Use Agent Council to have the Plan, Review and Research tabs debate whether we should split this service, and chair it yourself.
+
+A tab that runs `submit`, `advance` or `resend` gets its own next step as command output instead of a message. `submit` identifies the tab by `--from`, the other two by `HC_TERMINAL_ID`. `init` and `submit` can take long while a tab is busy; if interrupted, continue with `resend`. The run folder keeps every answer in full, so keep it outside the repository. Tests: `bun test tests/agent-council` (both languages, mock `hc`, no live tabs).
 
 ## License
 

@@ -24,7 +24,7 @@ interface Run { skill: "agent-council"; members: Tab[]; chair: Tab; aliases: Rec
 interface StageInfo { members: string[]; inputs: string[]; at: string }
 interface Delivery { state: DeliveryState; why: string; pid: number; at: string }
 
-// <messages>
+// <messages> The only part that differs between the English and the Korean versions.
 const STAGES: Record<Stage, string> = { 1: "독립 의견", 2: "익명 비평", 3: "최종 입장", 4: "의장 종합" };
 const T = {
   usage: `사용법:
