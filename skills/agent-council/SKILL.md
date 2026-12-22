@@ -1,13 +1,13 @@
 ---
 name: agent-council
 license: MIT
-description: Three to five agent tabs already open in Ovis answer the same question independently, critique each other anonymously and state final positions; a chair tab then sums up what is agreed and what is still open. Use Agent Council when the person asks for a council, a debate or a review among several tabs. For a debate or directed work between two tabs, use agent-handoff.
+description: Two to five agent tabs already open in Ovis answer the same question independently, critique each other anonymously and state final positions; a chair tab then sums up what is agreed and what is still open. Use Agent Council when the person asks for a council, a debate or a review among several tabs. For a debate or directed work between two tabs without a separate chair, use agent-handoff.
 ---
 
 # Agent Council
 
 Needs Linux with Bun and herdr-core (`hc`) on PATH, and all tabs on one shared, writable filesystem that supports hard
-links. Three to five members and a chair make 4 to 6 different tabs in total. Prompts are in English (the Korean
+links. Two to five members and a chair make 3 to 6 different tabs in total. Prompts are in English (the Korean
 version is `agent-council-ko`).
 
 `council.ts` (next to this file) is a short helper, not a relay. The `submit` that brings in the last answer of a stage
@@ -26,7 +26,7 @@ Exit codes: 0 done, 1 saved but some delivery failed or is unknown, 64 usage, 65
 
 ## Roles
 
-- **Members (3 to 5):** three different models are recommended. They stay read-only during the council.
+- **Members (2 to 5):** three or more, on different models, are recommended. They stay read-only during the council.
 - **Chair:** runs the council and sums it up, but does not decide. The chair is not a member. Usually it is the tab the
   person asked for the council.
 - **The person:** decides. Anything done after the synthesis stays within what the person asked for.
@@ -41,7 +41,8 @@ Exit codes: 0 done, 1 saved but some delivery failed or is unknown, 64 usage, 65
 3. **Start.** Run `init` with a new folder that is outside the repository or ignored, then end your turn. A message
    comes to this tab when it is time for the synthesis. While the chair tab is busy, the last member's `submit` waits.
 4. **Clear a stall.** `status` shows who has not answered. The chair decides whether to wait or to drop a member, and
-   only then uses `advance --without`. Nobody is dropped automatically. At least 2 members must remain.
+   only then uses `advance --without`. Nobody is dropped automatically. At least 2 members must remain,
+   so a council of 2 cannot drop anyone. Start with 3 or more if a member may be unable to answer.
 5. **Write the synthesis.** Read all the records and check important factual claims yourself. Write what is agreed, what
    is still open, and the recommendation with its reasons. Do not present a disagreement as agreement, and say so when
    the recommendation differs from the majority. Do not count a member who dropped out as final agreement. Submit with
@@ -94,6 +95,8 @@ anonymous copies too. `result.json` shows who was who once the synthesis is subm
 
 - Blind and anonymous are rules, not barriers. On a shared filesystem a member could open `raw/` or `run.json`, and
   writing style can give someone away.
+- With 2 members, each knows whose answer it reads, so the critique is not anonymous between them. There is no majority
+  either: when they disagree, more rests on the chair's judgment.
 - The conversation already in a tab influences its opinion. Put facts everyone needs in the brief. The council also stays
   in each tab's conversation.
 - If a member does not answer, the council waits until the chair runs `advance`. The chair is not notified; check with

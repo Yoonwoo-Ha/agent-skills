@@ -7,7 +7,7 @@ Unofficial [Ovis](https://ovis.sh) community skills that let agent tabs you alre
 | Skill | Tabs | Use it to |
 | --- | --- | --- |
 | [Agent Handoff](#agent-handoff) | 2 | have one tab direct and review another's work, or have two tabs debate until they agree |
-| [Agent Council](#agent-council) | 4 to 6 | have three to five tabs review one question independently, with a chair tab that sums it up |
+| [Agent Council](#agent-council) | 3 to 6 | have two to five tabs review one question independently, with a chair tab that sums it up |
 | [Agent Ping-Pong](#agent-ping-pong) | 2 | run the earlier, relay-based version of Agent Handoff |
 
 Every skill has an English and a Korean version (`-ko`). The Korean versions are described in [README.ko.md](README.ko.md).
@@ -71,7 +71,9 @@ Full instructions: [SKILL.md](skills/agent-handoff/SKILL.md)
 
 ## Agent Council
 
-Three to five member tabs answer the same question, and a separate chair tab sums up the result. Members write their first opinion before they see anyone else's, so the first answer does not pull the others along. Using different models as members works best.
+Two to five member tabs answer the same question, and a separate chair tab sums up the result. Members write their first opinion before they see anyone else's, so the first answer does not pull the others along. Three or more members on different models are recommended. With two, the critique is not anonymous between them, and a disagreement rests more on the chair's judgment. Start with three or more if you want to be able to drop a member who cannot answer.
+
+With only two tabs, or when two tabs just need to agree on one proposal, use [Agent Handoff](#agent-handoff). When you have three or more tabs and want independent opinions summed up by a third party, use Agent Council.
 
 ```mermaid
 flowchart LR
@@ -102,7 +104,7 @@ Ask the tab that should be the chair:
 ### Good to know
 
 - **Members stay read-only** during the council, so several tabs never edit the same code at once. Hand the agreed changes to one tab afterwards, for example with Agent Handoff.
-- **If a member cannot answer**, the council waits. The chair is not notified, so ask it to check with `status`. It can then drop that member with `advance --without`; at least two must remain.
+- **If a member cannot answer**, the council waits. The chair is not notified, so ask it to check with `status`. It can then drop that member with `advance --without`; at least two must remain, so a council of two cannot drop anyone.
 - **If a delivery fails or a command is interrupted**, answers already submitted are kept, and `resend` continues from there.
 - **Records:** `final.md` holds the synthesis, and `result.json` shows who was `A`, `B` and `C`. The run folder keeps every answer in full, so keep it outside the repository.
 - **Limits:** anonymity is a rule, not a barrier, because all tabs share one filesystem. Agreement among members is not proof that something is true.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * 에이전트 카운슬 (agent-council-ko): three to five existing agent tabs answer one brief independently, criticize each
+ * 에이전트 카운슬 (agent-council-ko): two to five existing agent tabs answer one brief independently, criticize each
  * other's anonymized answers and state final positions; the chair tab then writes the synthesis. There is no
  * long-running relay: the submit that completes a stage delivers the next one through herdr-core (`hc`) and exits.
  *
@@ -33,7 +33,7 @@ const T = {
   bun council.ts advance --dir DIR --without m2[,m3]
   bun council.ts resend --dir DIR [--retry m2|chair]
   bun council.ts status --dir DIR
-참가자는 이미 열린 서로 다른 에이전트 탭 3~5개이고, 의장은 참가자가 아닌 탭입니다.`,
+참가자는 이미 열린 서로 다른 에이전트 탭 2~5개이고, 의장은 참가자가 아닌 탭입니다.`,
   noOverwrite: (dir: string) => `${dir}에 이미 카운슬 실행이 있습니다. 새 폴더를 주세요.`,
   noRun: (dir: string) => `${dir}에 카운슬 실행(run.json)이 없습니다. init으로 만드세요.`,
   badTab: (t: string) => `${t}: 이미 열린 에이전트 탭만 참여할 수 있습니다. 탭 주소를 주세요.`,
@@ -442,7 +442,7 @@ if (cmd === "init") {
   if (existsSync(runPath)) fail(T.noOverwrite(dir), 65);
   const brief = readText(resolve(opt.topic!));
   const specs = opt.members!.split(",").map((s) => s.trim());
-  if (specs.length < 3 || specs.length > 5) fail(T.usage, 64);
+  if (specs.length < 2 || specs.length > 5) fail(T.usage, 64);
   const members: Tab[] = [];
   for (const [i, spec] of specs.entries()) members.push(await resolveTab(spec, `m${i + 1}`));
   const chair = await resolveTab(opt.chair!.trim(), "chair");

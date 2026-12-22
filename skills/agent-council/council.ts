@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * Agent Council (agent-council): three to five existing agent tabs answer one brief independently, criticize each
+ * Agent Council (agent-council): two to five existing agent tabs answer one brief independently, criticize each
  * other's anonymized answers and state final positions; the chair tab then writes the synthesis. There is no
  * long-running relay: the submit that completes a stage delivers the next one through herdr-core (`hc`) and exits.
  *
@@ -33,7 +33,7 @@ const T = {
   bun council.ts advance --dir DIR --without m2[,m3]
   bun council.ts resend --dir DIR [--retry m2|chair]
   bun council.ts status --dir DIR
-Members are 3 to 5 different agent tabs that are already open; the chair is a tab that is not a member.`,
+Members are 2 to 5 different agent tabs that are already open; the chair is a tab that is not a member.`,
   noOverwrite: (dir: string) => `${dir} already holds a council run. Give a new folder.`,
   noRun: (dir: string) => `${dir} holds no council run (run.json). Create one with init.`,
   badTab: (t: string) => `${t}: only agent tabs that are already open can take part. Give a tab address.`,
@@ -442,7 +442,7 @@ if (cmd === "init") {
   if (existsSync(runPath)) fail(T.noOverwrite(dir), 65);
   const brief = readText(resolve(opt.topic!));
   const specs = opt.members!.split(",").map((s) => s.trim());
-  if (specs.length < 3 || specs.length > 5) fail(T.usage, 64);
+  if (specs.length < 2 || specs.length > 5) fail(T.usage, 64);
   const members: Tab[] = [];
   for (const [i, spec] of specs.entries()) members.push(await resolveTab(spec, `m${i + 1}`));
   const chair = await resolveTab(opt.chair!.trim(), "chair");

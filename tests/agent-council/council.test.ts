@@ -120,11 +120,28 @@ for (const folder of ["agent-council", "agent-council-ko"]) describe(folder, () 
     expect((await submit(root, dir, 4, "chair", "again")).code).toBe(65);
   });
 
+  test("two members are enough for a full council, and neither can be dropped", async () => {
+    const { root, dir } = setup();
+    expect((await init(root, dir, "t1,t2")).code).toBe(0);
+    const name = aliases(dir);
+    expect(Object.values(name).sort()).toEqual(["A", "B"]);
+    for (const stage of [1, 2, 3]) {
+      expect((await submit(root, dir, stage, "m1", `${stage} by m1`)).code).toBe(0);
+      expect((await run(root, ["advance", "--dir", dir, "--without", "m2"], "t9")).code).toBe(65);
+      const last = await submit(root, dir, stage, "m2", `${stage} by m2`);
+      expect(last.code).toBe(0);
+      if (stage < 3) expect([to(root, "t1").at(-1)!, last.out].map((message, i) => message.includes(join(dir, "shared", `${stage}-${name[i === 0 ? "m2" : "m1"]}.md`)))).toEqual([true, true]);
+    }
+    expect([...counts(root), to(root, "t9").length]).toEqual([3, 1, 0, 1]);
+    expect(readdirSync(join(dir, "shared")).length).toBe(6);
+    expect((await submit(root, dir, 4, "chair", "synthesis")).code).toBe(0);
+  });
+
   test("init takes Ovis tab names and refuses ambiguous or unknown tabs, shells, repeated tabs, a chair who is a member, and bad counts", async () => {
     const { root, dir } = setup({}, [{ address: "t4", app: null }, { address: "t5", tab: "twin" }, { address: "t6", tab: "twin" }]);
     for (const [members, chair, code] of [
       ["t1,t2,twin", "t9", 65], ["t1,t2,nobody", "t9", 65], ["t1,t2,t4", "t9", 65], ["t1,t2,tab t2", "t9", 65],
-      ["t1,t2,t3", "t3", 65], ["t1,t2", "t9", 64], ["t1,t2,new:codex", "t9", 64],
+      ["t1,t2,t3", "t3", 65], ["t1", "t9", 64], ["t1,t2,t3,t4,t5,t6", "t9", 64], ["t1,t2,new:codex", "t9", 64],
     ] as const) expect([members, (await init(root, dir, members, chair)).code, existsSync(dir)]).toEqual([members, code, false]);
     expect((await init(root, dir, "tab t1,t2,t3", "tab t9")).code).toBe(0);
     expect((await init(root, dir)).code).toBe(65);
