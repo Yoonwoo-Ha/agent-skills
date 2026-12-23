@@ -8,14 +8,15 @@ Unofficial [Ovis](https://ovis.sh) community skills that let agent tabs you alre
 | --- | --- | --- |
 | [Agent Handoff](#agent-handoff) | 2 | have one tab direct and review another's work, or have two tabs debate until they agree |
 | [Agent Council](#agent-council) | 3 to 6 | have two to five tabs review one question independently, with a chair tab that sums it up |
+| [Agent Colosseum](skills/agent-colosseum-ko/SKILL.md) (Korean only) | 4 | have two tabs fight one question out until every issue is settled, with a moderator tab; the requesting tab gets the result |
 | [Agent Ping-Pong](#agent-ping-pong) | 2 | run the earlier, relay-based version of Agent Handoff |
 
-Every skill has an English and a Korean version (`-ko`). The Korean versions are described in [README.ko.md](README.ko.md).
+Every skill except Agent Colosseum has an English and a Korean version (`-ko`). The Korean versions are described in [README.ko.md](README.ko.md).
 
 ## Requirements
 
 - Ovis on Linux, with [Bun](https://bun.sh/) and the herdr-core CLI (`hc`) on PATH in every tab that takes part.
-- One shared filesystem that all tabs can read and write. Agent Council and Agent Ping-Pong also need it to support hard links.
+- One shared filesystem that all tabs can read and write. Agent Council, Agent Colosseum and Agent Ping-Pong also need it to support hard links.
 - Agent tabs that are already open. You name them by address, hc name or Ovis tab name; an unknown or ambiguous name is refused instead of guessed.
 
 ## Install
@@ -130,6 +131,7 @@ Run these from the repository root. They use a mock `hc` and temporary folders, 
 ```sh
 bun test tests/agent-handoff
 bun test tests/agent-council
+bun test tests/agent-colosseum
 bun test tests/agent-pingpong
 ```
 
