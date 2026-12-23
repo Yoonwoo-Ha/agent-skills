@@ -248,7 +248,7 @@ async function quiet(cmd: string[]): Promise<{ code: number; out: string }> {
 if (cmd === "init") {
   if (opt.mode !== "direct" && opt.mode !== "debate") usage();
   if (!opt.a || !opt.b || opt.from || opt.file) usage();
-  const max = opt["max-rounds"] ?? "6";
+  const max = opt["max-rounds"] ?? "10";
   if (!/^\d+$/.test(max) || !Number.isSafeInteger(Number(max)) || Number(max) < 1) usage();
   if (existsSync(runPath) || existsSync(transcript)) fail(T.noOverwrite(dir), 65);
   const mode = opt.mode as Mode;

@@ -169,7 +169,7 @@ as `needs_user`. The count is `corrections` in the JSON and in `transcript.md`.
 | `--goal` / `--topic` | (required) | direct goal / debate topic; text or `@file` |
 | `--a-role`, `--b-role` | Director/Executor, A/B | role names shown to the agents |
 | `--a-brief`, `--b-brief` | none | instructions for one side only (text or `@file`) |
-| `--max-rounds N` | 6 | direct: instruction+report rounds; debate: replies per agent (whole number ≥ 1) |
+| `--max-rounds N` | 10 | direct: instruction+report rounds; debate: replies per agent (whole number ≥ 1) |
 | `--inline N` | 1500 | replies up to N characters are pasted, longer ones sent as their file path (whole number ≥ 0) |
 | `--dir DIR` | `./pingpong-runs/<mode>-<time>` | run folder; must hold no earlier run record, else exit 64 and nothing is touched |
 | `--work-dir DIR` | `<dir>/work` | existing folder to work in |

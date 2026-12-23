@@ -46,7 +46,7 @@ const USAGE = `usage:
 options:
   --a-role, --b-role     role names (direct: 지시·피드백/실행, debate: A/B)
   --a-brief, --b-brief   extra instructions for one agent only (text|@file)
-  --max-rounds N         direct: instruction+report rounds, debate: replies per agent (default 6)
+  --max-rounds N         direct: instruction+report rounds, debate: replies per agent (default 10)
   --inline N             forward replies up to N characters in the message, longer ones as a file (default 1500)
   --dir DIR              new run folder (default ./pingpong-runs/<mode>-<time>); new agents start here
   --work-dir DIR         existing folder to work in (default DIR/work)
@@ -60,7 +60,7 @@ const OPTIONS = {
   "a-role": { type: "string" }, "b-role": { type: "string" },
   "a-brief": { type: "string" }, "b-brief": { type: "string" },
   topic: { type: "string" }, goal: { type: "string" },
-  "max-rounds": { type: "string", default: "6" },
+  "max-rounds": { type: "string", default: "10" },
   inline: { type: "string", default: "1500" },
   dir: { type: "string" },
   request: { type: "string" },

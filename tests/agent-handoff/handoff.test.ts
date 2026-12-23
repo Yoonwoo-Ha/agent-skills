@@ -68,7 +68,7 @@ for (const [locale, folder, M, L] of [
     const r = await run(root, ["init", "--dir", dir, "--mode", "direct", "--a", "t1", "--b", "work"]);
     expect(r.code).toBe(0);
     const runJson = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
-    expect([runJson.mode, runJson.a.address, runJson.b.address, runJson.maxRounds]).toEqual(["direct", "t1", "t2", 6]);
+    expect([runJson.mode, runJson.a.address, runJson.b.address, runJson.maxRounds]).toEqual(["direct", "t1", "t2", 10]);
     expect([existsSync(join(dir, "transcript.md")), existsSync(join(dir, "brief-a.md")), existsSync(join(dir, "replies"))]).toEqual([true, true, true]);
     expect(r.out).toContain(`push --dir ${dir} --from a --file ${join(dir, "replies", "r01-a.md")}`);
     const before = [readFileSync(join(dir, "run.json"), "utf8"), readFileSync(join(dir, "transcript.md"), "utf8")];

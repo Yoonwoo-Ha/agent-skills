@@ -86,7 +86,7 @@ reporting unfinished or unconfirmed checks as such. A reviews the actual results
 comes. `[CONTINUE]` more to discuss; `[FINAL]` a proposal under a `## Final proposal` heading outside code blocks;
 `[ACCEPT]` alone, as the whole reply, accepts the other side's last `[FINAL]` unchanged; `[NEEDS USER]`.
 
-`--max-rounds N` (default 6) limits direct instruction rounds and debate replies per side; a closing mark is still
+`--max-rounds N` (default 10) limits direct instruction rounds and debate replies per side; a closing mark is still
 allowed after the limit.
 
 ## Ending

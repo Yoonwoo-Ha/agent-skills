@@ -50,7 +50,7 @@ sequenceDiagram
 | `direct` | One tab writes instructions and reviews the actual results; the other does the work and reports. | The directing tab judges that all criteria are met. |
 | `debate` | Two equal tabs critique each other's proposals and change position when a better idea comes. | One tab accepts the other's final proposal unchanged. |
 
-In both modes, either tab can stop and ask you when only you can decide. The default limit is 6 rounds (`--max-rounds`).
+In both modes, either tab can stop and ask you when only you can decide. The default limit is 10 rounds (`--max-rounds`).
 
 ### Try it
 
